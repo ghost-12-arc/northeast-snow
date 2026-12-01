@@ -1,7 +1,7 @@
 {
   "name": "Northeast Snow — 16-Day Base & Summit Forecast",
   "short_name": "NE Snow",
-  "description": "Free 16-day base and summit snowfall forecasts for 23 Northeast ski resorts across Epic, New England Pass, Ikon, and Jay Peak.",
+  "description": "Free 16-day base and summit snowfall, rain-snow mix, summit wind-hold risk, and hourly storm timelines for 23 Northeast ski resorts.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#090d16",
