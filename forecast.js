@@ -65,23 +65,91 @@ export function sumSnow(arr, n) {
   return any ? round1(total) : null;
 }
 
-export function weekendSnow(dates, snow) {
-  let total = 0;
+export function getWeekendInfo(dates) {
+  if (!Array.isArray(dates) || !dates.length) {
+    return { indices: [], shortRange: "", daysNote: "Fri–Sun", label: "Weekend (Fri–Sun)" };
+  }
+  const indices = [];
   let started = false;
-  let any = false;
   for (let i = 0; i < Math.min(dates.length, 8); i++) {
     const dow = new Date(dates[i] + "T12:00:00").getDay();
     if (dow === 5 || dow === 6 || dow === 0) {
       started = true;
-      const v = finite(snow[i]);
-      if (v == null) continue;
-      any = true;
-      total += v;
+      indices.push(i);
     } else if (started) {
       break;
     }
   }
+  if (!indices.length) {
+    return { indices: [], shortRange: "", daysNote: "Fri–Sun", label: "Weekend (Fri–Sun)" };
+  }
+  const d0 = new Date(dates[indices[0]] + "T12:00:00");
+  const d1 = new Date(dates[indices[indices.length - 1]] + "T12:00:00");
+  const m0 = d0.toLocaleDateString("en-US", { month: "short" });
+  const m1 = d1.toLocaleDateString("en-US", { month: "short" });
+  const day0 = d0.getDate();
+  const day1 = d1.getDate();
+  const shortRange = indices.length === 1
+    ? `${m0} ${day0}`
+    : (m0 === m1 ? `${m0} ${day0}–${day1}` : `${m0} ${day0}–${m1} ${day1}`);
+  const w0 = d0.toLocaleDateString("en-US", { weekday: "short" });
+  const w1 = d1.toLocaleDateString("en-US", { weekday: "short" });
+  const daysNote = indices.length === 1 ? w0 : `${w0}–${w1}`;
+  return {
+    indices,
+    shortRange,
+    daysNote,
+    label: `Weekend ${shortRange} (${daysNote})`,
+  };
+}
+
+export function weekendSnow(dates, snow) {
+  const { indices } = getWeekendInfo(dates);
+  if (!indices.length || !snow) return null;
+  let total = 0;
+  let any = false;
+  for (const i of indices) {
+    const v = finite(snow[i]);
+    if (v == null) continue;
+    any = true;
+    total += v;
+  }
   return any ? round1(total) : null;
+}
+
+export function isPowderDay(series, threshold = 6) {
+  const snow = (series && series.snow) || [];
+  for (let i = 0; i < Math.min(7, snow.length); i++) {
+    const v = finite(snow[i]);
+    if (v != null && v >= threshold) return true;
+  }
+  return false;
+}
+
+export function getBestDayIn7d(series) {
+  const dates = (series && series.dates) || [];
+  const snow = (series && series.snow) || [];
+  let bestIdx = -1;
+  let bestVal = -1;
+  for (let i = 0; i < Math.min(7, dates.length, snow.length); i++) {
+    const v = finite(snow[i]);
+    if (v != null && v > bestVal) {
+      bestVal = v;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx === -1 || bestVal < 0.5) {
+    return { index: -1, date: null, snow: bestVal > 0 ? round1(bestVal) : 0, label: "Quiet next 7d" };
+  }
+  const dt = dates[bestIdx];
+  const d = new Date(dt + "T12:00:00");
+  const dayStr = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return {
+    index: bestIdx,
+    date: dt,
+    snow: round1(bestVal),
+    label: `${dayStr} · ${fmt(bestVal)}"`,
+  };
 }
 
 export function fmt(v) {
@@ -160,7 +228,117 @@ export function metrics(series) {
     weekend: weekendSnow(dates, snow),
     lateSnow,
     lateShare,
+    powderDay: isPowderDay(series),
+    bestDay: getBestDayIn7d(series),
   };
+}
+
+export function sortGlobalResorts(rows, sortBy, elevMode = "summit") {
+  const val = (item) => {
+    if (sortBy === "elev") return elevMode === "summit" ? item.summit : item.base;
+    const v = item.m && item.m[sortBy];
+    return v == null ? -1 : v;
+  };
+  return rows.slice().sort((a, b) => {
+    const diff = val(b) - val(a);
+    if (diff !== 0) return diff;
+    const d7 = (b.m?.snow7 ?? -1) - (a.m?.snow7 ?? -1);
+    if (d7 !== 0) return d7;
+    return b.summit - a.summit;
+  });
+}
+
+export function buildHeroCards(rows, weekendInfo) {
+  const wkLabel = weekendInfo && weekendInfo.shortRange
+    ? `Weekend ${weekendInfo.shortRange} (${weekendInfo.daysNote})`
+    : "Weekend (Fri–Sun)";
+  if (!rows.length) {
+    return [
+      { label: "Next 48h", value: "—", sub: "—" },
+      { label: wkLabel, value: "—", sub: "—" },
+      { label: "7-day", value: "—", sub: "—" },
+    ];
+  }
+  const by48 = sortGlobalResorts(rows, "snow48");
+  const byWk = sortGlobalResorts(rows, "weekend");
+  const by7 = sortGlobalResorts(rows, "snow7");
+  const l48 = by48[0];
+  const lWk = byWk[0];
+  const l7 = by7[0];
+
+  if (rows.length >= 3 && l48.name === lWk.name && lWk.name === l7.name) {
+    const secondWk = byWk.find((r) => r.name !== l7.name) || byWk[1];
+    const third7 = by7.find((r) => r.name !== l7.name && r.name !== secondWk.name) || by7[2];
+    return [
+      {
+        label: `All-window leader (7d)`,
+        value: snowText(l7.m.snow7),
+        sub: `${l7.name} · ${snowText(l48.m.snow48)} 48h · ${snowText(lWk.m.weekend)} wknd`,
+        resortName: l7.name,
+      },
+      {
+        label: `#2 ${weekendInfo?.shortRange ? "Wknd " + weekendInfo.shortRange : "Weekend"}`,
+        value: snowText(secondWk.m.weekend),
+        sub: `${secondWk.name} (${secondWk.state})`,
+        resortName: secondWk.name,
+      },
+      {
+        label: "#3 Next 7-day",
+        value: snowText(third7.m.snow7),
+        sub: `${third7.name} (${third7.state})`,
+        resortName: third7.name,
+      },
+    ];
+  }
+
+  return [
+    { label: "Next 48h leader", value: snowText(l48.m.snow48), sub: `${l48.name} (${l48.state})`, resortName: l48.name },
+    { label: wkLabel, value: snowText(lWk.m.weekend), sub: `${lWk.name} (${lWk.state})`, resortName: lWk.name },
+    { label: "7-day leader", value: snowText(l7.m.snow7), sub: `${l7.name} (${l7.state})`, resortName: l7.name },
+  ];
+}
+
+export function stateToQueryString(state) {
+  const params = new URLSearchParams();
+  if (state.model && state.model !== "consensus") params.set("model", state.model);
+  if (state.elevMode && state.elevMode !== "summit") params.set("elev", state.elevMode);
+  if (state.sortBy && state.sortBy !== "snow48") params.set("sort", state.sortBy);
+  if (state.stateFilter && state.stateFilter !== "ALL") params.set("state", state.stateFilter);
+  if (state.stormOnly) params.set("powder", "1");
+  if (state.searchQuery && state.searchQuery.trim()) params.set("q", state.searchQuery.trim());
+  if (state.openResorts && state.openResorts.size) params.set("open", [...state.openResorts].join(","));
+  if (state.compare && state.compare.length) params.set("compare", state.compare.join(","));
+  return params.toString();
+}
+
+export function parseQueryState(search) {
+  const params = new URLSearchParams(search || "");
+  const validModels = new Set(MODELS.map((m) => m.id));
+  const validSorts = new Set(["snow48", "weekend", "snow7", "snow16", "elev"]);
+  const validStates = new Set(["ALL", "FAV", "VT", "NH", "ME"]);
+  const validResortNames = new Set(RESORTS.map((r) => r.name));
+
+  const out = {};
+  const model = params.get("model");
+  if (model && validModels.has(model)) out.model = model;
+  const elev = params.get("elev");
+  if (elev === "summit" || elev === "base") out.elevMode = elev;
+  const sort = params.get("sort");
+  if (sort && validSorts.has(sort)) out.sortBy = sort;
+  const st = params.get("state");
+  if (st && validStates.has(st)) out.stateFilter = st;
+  if (params.get("powder") === "1") out.stormOnly = true;
+  const q = params.get("q");
+  if (q != null) out.searchQuery = q;
+  const open = params.get("open");
+  if (open) {
+    out.openResorts = open.split(",").filter((n) => validResortNames.has(n));
+  }
+  const compare = params.get("compare");
+  if (compare) {
+    out.compare = compare.split(",").filter((n) => validResortNames.has(n)).slice(0, 3);
+  }
+  return out;
 }
 
 export function computeModelAgreement(pack, modelIds = REAL_MODEL_IDS) {

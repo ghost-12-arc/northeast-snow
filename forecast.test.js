@@ -6,6 +6,13 @@ import {
   computeModelAgreement,
   formatRangeOrComparison,
   metrics,
+  getWeekendInfo,
+  isPowderDay,
+  getBestDayIn7d,
+  sortGlobalResorts,
+  buildHeroCards,
+  stateToQueryString,
+  parseQueryState,
 } from "./forecast.js";
 
 function makeDates(n = 16) {
@@ -91,4 +98,73 @@ test("metrics calculates lateShare for days 11-16", () => {
   assert.equal(m.snow16, 14.0);
   assert.equal(m.lateSnow, 9.0);
   assert.ok(m.lateShare > 0.6);
+});
+
+test("getWeekendInfo returns exact dates and Fri-Sun range", () => {
+  const dates = makeDates(16); // starts Tue 2026-12-08 -> Fri Dec 11 - Sun Dec 13
+  const info = getWeekendInfo(dates);
+  assert.deepEqual(info.indices, [3, 4, 5]);
+  assert.equal(info.shortRange, "Dec 11–13");
+  assert.equal(info.daysNote, "Fri–Sun");
+  assert.equal(info.label, "Weekend Dec 11–13 (Fri–Sun)");
+});
+
+test("sortGlobalResorts ranks across state boundaries", () => {
+  const rows = [
+    { name: "Stowe", state: "VT", summit: 4395, base: 1559, m: { snow7: 1.5, snow48: 0.5, weekend: 0.5, snow16: 2 } },
+    { name: "Sugarloaf", state: "ME", summit: 4237, base: 1417, m: { snow7: 7.2, snow48: 3.1, weekend: 4.0, snow16: 9 } },
+    { name: "Wildcat", state: "NH", summit: 4062, base: 1950, m: { snow7: 4.0, snow48: 1.2, weekend: 2.0, snow16: 5 } },
+  ];
+  const sorted = sortGlobalResorts(rows, "snow7");
+  assert.deepEqual(sorted.map((r) => r.name), ["Sugarloaf", "Wildcat", "Stowe"]);
+});
+
+test("buildHeroCards deduplicates when one resort sweeps all three windows", () => {
+  const rows = [
+    { name: "Stowe", state: "VT", summit: 4395, m: { snow48: 4.0, weekend: 5.0, snow7: 9.0 } },
+    { name: "Jay Peak", state: "VT", summit: 3968, m: { snow48: 2.0, weekend: 3.5, snow7: 6.0 } },
+    { name: "Sugarloaf", state: "ME", summit: 4237, m: { snow48: 1.5, weekend: 2.5, snow7: 5.0 } },
+  ];
+  const cards = buildHeroCards(rows, { shortRange: "Dec 11–13", daysNote: "Fri–Sun", label: "Weekend Dec 11–13 (Fri–Sun)" });
+  assert.match(cards[0].sub, /Stowe/);
+  assert.match(cards[1].sub, /Jay Peak/);
+  assert.match(cards[2].sub, /Sugarloaf/);
+  assert.notEqual(cards[0].resortName, cards[1].resortName);
+  assert.notEqual(cards[1].resortName, cards[2].resortName);
+});
+
+test("isPowderDay and getBestDayIn7d evaluate days 0-6 only", () => {
+  const dates = makeDates(16);
+  const snowLateOnly = [0.2, 0.3, 0.1, 0, 0, 0, 0, ...Array(9).fill(8.0)];
+  assert.equal(isPowderDay({ dates, snow: snowLateOnly }), false);
+  assert.equal(getBestDayIn7d({ dates, snow: snowLateOnly }).label, "Quiet next 7d");
+
+  const snowPow = [0.5, 6.4, 1.0, 0, 0, 0, 0, ...Array(9).fill(0)];
+  assert.equal(isPowderDay({ dates, snow: snowPow }), true);
+  const best = getBestDayIn7d({ dates, snow: snowPow });
+  assert.equal(best.index, 1);
+  assert.equal(best.snow, 6.4);
+  assert.match(best.label, /6\.4"/);
+});
+
+test("URL query state roundtrips view options, open resorts, and compare selection", () => {
+  const qs = stateToQueryString({
+    model: "ecmwf_ifs",
+    elevMode: "base",
+    sortBy: "weekend",
+    stateFilter: "VT",
+    stormOnly: true,
+    searchQuery: "jay",
+    openResorts: new Set(["Stowe", "Jay Peak"]),
+    compare: ["Stowe", "Sugarloaf"],
+  });
+  const parsed = parseQueryState("?" + qs);
+  assert.equal(parsed.model, "ecmwf_ifs");
+  assert.equal(parsed.elevMode, "base");
+  assert.equal(parsed.sortBy, "weekend");
+  assert.equal(parsed.stateFilter, "VT");
+  assert.equal(parsed.stormOnly, true);
+  assert.equal(parsed.searchQuery, "jay");
+  assert.deepEqual(parsed.openResorts, ["Stowe", "Jay Peak"]);
+  assert.deepEqual(parsed.compare, ["Stowe", "Sugarloaf"]);
 });

@@ -112,9 +112,52 @@
     .status-bar { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
     .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
     .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+    .stat-card.clickable { cursor: pointer; }
+    .stat-card.clickable:hover { border-color: rgba(56, 189, 248, 0.45); }
     .stat-label { font-size: 11px; color: var(--muted); }
     .stat-value { font-size: 20px; font-weight: 750; color: var(--powder); letter-spacing: -0.03em; margin-top: 2px; }
     .stat-sub { font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .search-wrap { position: relative; flex: 1; min-width: 140px; }
+    .search-input {
+      width: 100%; min-height: 38px; padding: 0 12px;
+      border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+    }
+    .search-input::placeholder { color: var(--muted); }
+    .weekend-bets {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px 12px; margin-bottom: 14px;
+    }
+    .weekend-bets-head {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+      margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .weekend-bets-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .bet-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 6px 10px; font-size: 12.5px; font-weight: 600;
+    }
+    .bet-pill strong { color: var(--powder); }
+    .compare-panel {
+      background: var(--surface); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: var(--radius);
+      padding: 12px 14px; margin-bottom: 14px;
+    }
+    .compare-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .compare-head h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+    .compare-scroll { overflow-x: auto; }
+    .compare-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .compare-table th, .compare-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    .compare-table th { color: var(--muted); font-weight: 600; }
+    .compare-table td strong { color: var(--powder); }
+    .rank-badge { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+    .compare-btn {
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+      border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 650; min-height: 26px;
+    }
+    .compare-btn.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.5); }
+    .best-day-line { font-size: 12px; color: var(--accent); margin-top: 4px; font-weight: 600; }
     .resort-list { display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 100%; overflow: hidden; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; min-width: 0; max-width: 100%; overflow: hidden; }
     .card.storm-alert { border-color: rgba(52, 211, 153, 0.4); }
@@ -245,7 +288,12 @@
           <button id="btnSummit" class="active" type="button">Summit</button>
           <button id="btnBase" type="button">Base</button>
         </div>
-        <button class="chip storm-toggle" id="stormFilterBtn" type="button" aria-pressed="false">6"+ only</button>
+        <button class="chip storm-toggle" id="stormFilterBtn" type="button" aria-pressed="false" title="Filter to resorts with at least one 6-inch+ day in the next 7 days">6"+ powder day (7d)</button>
+      </div>
+      <div class="controls-row">
+        <div class="search-wrap">
+          <input id="searchInput" class="search-input" type="search" placeholder="Search resort or state (e.g. Stowe, VT)…" aria-label="Search resorts" />
+        </div>
       </div>
       <div class="chip-row" id="modelPills" role="group" aria-label="Weather model">
         <button class="chip active" type="button" data-model="consensus">Consensus (16d)</button>
@@ -276,10 +324,12 @@
       <span id="updatedBadge"></span>
     </div>
     <section class="summary-grid">
-      <div class="stat-card"><div class="stat-label">Next 48h</div><div class="stat-value" id="top48Val">—</div><div class="stat-sub" id="top48Name">—</div></div>
-      <div class="stat-card"><div class="stat-label">Weekend</div><div class="stat-value" id="topWkndVal">—</div><div class="stat-sub" id="topWkndName">—</div></div>
-      <div class="stat-card"><div class="stat-label">7-day</div><div class="stat-value" id="top7Val">—</div><div class="stat-sub" id="top7Name">—</div></div>
+      <div class="stat-card clickable" id="heroCard0"><div class="stat-label" id="top0Label">Next 48h</div><div class="stat-value" id="top0Val">—</div><div class="stat-sub" id="top0Name">—</div></div>
+      <div class="stat-card clickable" id="heroCard1"><div class="stat-label" id="top1Label">Weekend</div><div class="stat-value" id="top1Val">—</div><div class="stat-sub" id="top1Name">—</div></div>
+      <div class="stat-card clickable" id="heroCard2"><div class="stat-label" id="top2Label">7-day</div><div class="stat-value" id="top2Val">—</div><div class="stat-sub" id="top2Name">—</div></div>
     </section>
+    <section class="weekend-bets" id="weekendBets" hidden></section>
+    <section class="compare-panel" id="comparePanel" hidden></section>
     <div class="resort-list" id="resortList"></div>
     <footer class="methodology" id="methodologyNote">
       <h2>Methodology &amp; Models</h2>
@@ -301,31 +351,58 @@
       modelById,
       seriesOf,
       metrics,
+      getWeekendInfo,
+      sortGlobalResorts,
+      buildHeroCards,
       formatRangeOrComparison,
       packPoint,
+      stateToQueryString,
+      parseQueryState,
     } from "./forecast.js";
 
-    const STATE_ORDER = ["VT", "NH", "ME"];
     const CACHE_KEY = "ne_snow_forecast_cache_v6";
     const FAV_KEY = "ne_snow_favorites_v1";
     const btnSummit = document.getElementById("btnSummit");
     const btnBase = document.getElementById("btnBase");
+    const searchInput = document.getElementById("searchInput");
 
     let savedFavs = [];
     try { savedFavs = (JSON.parse(localStorage.getItem(FAV_KEY)) || []).filter((name) => RESORTS.some((r) => r.name === name)); } catch (e) { savedFavs = []; }
+    const urlInit = parseQueryState(window.location.search);
     const state = {
-      elevMode: "summit",
-      model: "consensus",
-      stateFilter: "ALL",
-      sortBy: "snow48",
-      stormOnly: false,
+      elevMode: urlInit.elevMode || "summit",
+      model: urlInit.model || "consensus",
+      stateFilter: urlInit.stateFilter || "ALL",
+      sortBy: urlInit.sortBy || "snow48",
+      stormOnly: !!urlInit.stormOnly,
+      searchQuery: urlInit.searchQuery || "",
       favorites: new Set(savedFavs),
-      openResorts: new Set(),
+      openResorts: new Set(urlInit.openResorts || []),
+      compare: urlInit.compare || [],
       book: null,
       hourlyCache: {},
       hourlyLoading: new Set(),
       lastUpdatedTs: null
     };
+
+    function syncUrl() {
+      const qs = stateToQueryString(state);
+      const next = qs ? window.location.pathname + "?" + qs : window.location.pathname;
+      window.history.replaceState(null, "", next);
+    }
+
+    function syncControlsFromState() {
+      btnSummit.classList.toggle("active", state.elevMode === "summit");
+      btnBase.classList.toggle("active", state.elevMode === "base");
+      const stormBtn = document.getElementById("stormFilterBtn");
+      stormBtn.classList.toggle("active", state.stormOnly);
+      stormBtn.setAttribute("aria-pressed", state.stormOnly ? "true" : "false");
+      searchInput.value = state.searchQuery;
+      document.querySelectorAll("#modelPills .chip").forEach((c) => c.classList.toggle("active", c.dataset.model === state.model));
+      document.querySelectorAll("#sortPills .chip").forEach((c) => c.classList.toggle("active", c.dataset.sort === state.sortBy));
+      document.querySelectorAll("#stateFilters .chip").forEach((c) => c.classList.toggle("active", c.dataset.state === state.stateFilter));
+    }
+    syncControlsFromState();
 
     async function fetchWithRetry(url) {
       let last = "network";
@@ -447,9 +524,13 @@
         statusText.textContent = "Open-Meteo · 4-model median consensus";
         refreshBadge();
         render();
+        refreshOpenHourly();
       } catch (e) {
         statusText.textContent = state.book ? "Showing saved forecast" : "Couldn’t reach the forecast";
-        if (state.book) render();
+        if (state.book) {
+          render();
+          refreshOpenHourly();
+        }
       }
     }
 
@@ -458,54 +539,123 @@
       const d = new Date(iso);
       return d.toLocaleTimeString("en-US", { hour: "numeric" });
     };
-    function sortValue(item) {
-      if (state.sortBy === "elev") return state.elevMode === "summit" ? item.summit : item.base;
-      const m = metrics(seriesOf(item.pack, state.model));
-      const v = m[state.sortBy];
-      return v == null ? -1 : v;
+
+    function focusResort(name) {
+      if (!name) return;
+      if (!state.openResorts.has(name)) {
+        state.openResorts.add(name);
+        const resort = RESORTS.find((r) => r.name === name);
+        if (resort) fetchHourly(resort);
+      }
+      syncUrl();
+      render();
+      const card = document.querySelector('.card[data-name="' + CSS.escape(name) + '"]');
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function renderCompare(allRows, weekendInfo) {
+      const panel = document.getElementById("comparePanel");
+      const selected = state.compare.map((name) => allRows.find((r) => r.name === name)).filter(Boolean);
+      if (!selected.length) {
+        panel.hidden = true;
+        panel.innerHTML = "";
+        return;
+      }
+      panel.hidden = false;
+      if (selected.length === 1) {
+        panel.innerHTML = '<div class="compare-head"><h2>Compare Resorts (1/3)</h2><button class="btn-ghost" type="button" id="clearCompareBtn">Clear</button></div>'
+          + '<p class="empty" style="margin:0;">Selected <strong>' + selected[0].name + '</strong> — tap "+ Compare" on 1 or 2 more resorts to compare side by side.</p>';
+        document.getElementById("clearCompareBtn").onclick = () => { state.compare = []; syncUrl(); render(); };
+        return;
+      }
+      const wkCol = weekendInfo.shortRange ? "Wknd (" + weekendInfo.shortRange + ")" : "Weekend";
+      const cols = selected.map((r) => "<th>" + r.name + ' <button type="button" class="compare-btn" data-remove-compare="' + r.name + '">×</button></th>').join("");
+      const row = (label, fn) => "<tr><th>" + label + "</th>" + selected.map((r) => "<td>" + fn(r) + "</td>").join("") + "</tr>";
+      panel.innerHTML = '<div class="compare-head"><h2>Side-by-Side Compare (' + selected.length + ')</h2><button class="btn-ghost" type="button" id="clearCompareBtn">Clear</button></div>'
+        + '<div class="compare-scroll"><table class="compare-table"><thead><tr><th>Metric</th>' + cols + "</tr></thead><tbody>"
+        + row("Elevation", (r) => r.summit.toLocaleString() + " / " + r.base.toLocaleString() + " ft")
+        + row("Next 48h", (r) => "<strong>" + snowText(r.m.snow48) + "</strong>")
+        + row(wkCol, (r) => "<strong>" + snowText(r.m.weekend) + "</strong>")
+        + row("7-day", (r) => "<strong>" + snowText(r.m.snow7) + "</strong>")
+        + row("16-day", (r) => "<strong>" + snowText(r.m.snow16) + "</strong>")
+        + row("Best day (7d)", (r) => r.m.bestDay.label)
+        + row("Model spread", (r) => formatRangeOrComparison(r.pack, state.model).text || "—")
+        + "</tbody></table></div>";
+      document.getElementById("clearCompareBtn").onclick = () => { state.compare = []; syncUrl(); render(); };
+      panel.querySelectorAll("[data-remove-compare]").forEach((btn) => {
+        btn.onclick = () => {
+          state.compare = state.compare.filter((n) => n !== btn.dataset.removeCompare);
+          syncUrl();
+          render();
+        };
+      });
     }
 
     function render() {
       const listEl = document.getElementById("resortList");
       if (!state.book) return;
       const model = modelById(state.model);
-      const rows = RESORTS.map((resort, index) => {
+      const q = state.searchQuery.trim().toLowerCase();
+
+      const allRows = RESORTS.map((resort, index) => {
         const pack = state.book[index][state.elevMode];
         const series = seriesOf(pack, state.model);
         const m = metrics(series);
         return { ...resort, pack, series, m, isFav: state.favorites.has(resort.name) };
-      }).filter((item) => {
-        if (state.stateFilter === "FAV" && !item.isFav) return false;
-        if (state.stateFilter !== "ALL" && state.stateFilter !== "FAV" && item.state !== state.stateFilter) return false;
-        const storm = (item.m.snow7 != null && item.m.snow7 >= 6) || (item.m.snow16 != null && item.m.snow16 >= 6);
-        return !state.stormOnly || storm;
-      }).sort((a, b) => {
-        const byState = STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state);
-        if (byState) return byState;
-        if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
-        return sortValue(b) - sortValue(a);
       });
 
-      const ranked = (key) => rows.slice().sort((a, b) => (b.m[key] == null ? -1 : b.m[key]) - (a.m[key] == null ? -1 : a.m[key]))[0];
-      const lead48 = ranked("snow48");
-      const leadWk = ranked("weekend");
-      const lead7 = ranked("snow7");
-      document.getElementById("top48Val").textContent = lead48 ? snowText(lead48.m.snow48) : "—";
-      document.getElementById("top48Name").textContent = lead48 ? lead48.name : "—";
-      document.getElementById("topWkndVal").textContent = leadWk ? snowText(leadWk.m.weekend) : "—";
-      document.getElementById("topWkndName").textContent = leadWk ? leadWk.name : "—";
-      document.getElementById("top7Val").textContent = lead7 ? snowText(lead7.m.snow7) : "—";
-      document.getElementById("top7Name").textContent = lead7 ? lead7.name : "—";
+      const sampleDates = allRows[0]?.series?.dates || [];
+      const weekendInfo = getWeekendInfo(sampleDates);
+      const wkSortBtn = document.querySelector('#sortPills [data-sort="weekend"]');
+      if (wkSortBtn && weekendInfo.shortRange) {
+        wkSortBtn.textContent = "Weekend " + weekendInfo.shortRange;
+      }
+
+      const filtered = allRows.filter((item) => {
+        if (state.stateFilter === "FAV" && !item.isFav) return false;
+        if (state.stateFilter !== "ALL" && state.stateFilter !== "FAV" && item.state !== state.stateFilter) return false;
+        if (state.stormOnly && !item.m.powderDay) return false;
+        if (q && !item.name.toLowerCase().includes(q) && !item.state.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const rows = sortGlobalResorts(filtered, state.sortBy, state.elevMode);
+
+      const heroCards = buildHeroCards(rows, weekendInfo);
+      heroCards.forEach((c, idx) => {
+        document.getElementById("top" + idx + "Label").textContent = c.label;
+        document.getElementById("top" + idx + "Val").textContent = c.value;
+        document.getElementById("top" + idx + "Name").textContent = c.sub;
+        const cardEl = document.getElementById("heroCard" + idx);
+        cardEl.onclick = c.resortName ? () => focusResort(c.resortName) : null;
+      });
+
+      const betsEl = document.getElementById("weekendBets");
+      const topWknd = sortGlobalResorts(allRows, "weekend", state.elevMode).slice(0, 3);
+      if (topWknd.length) {
+        betsEl.hidden = false;
+        betsEl.innerHTML = '<div class="weekend-bets-head"><span>Best bets this weekend</span><span>'
+          + (weekendInfo.shortRange ? weekendInfo.shortRange + " · sums " + weekendInfo.daysNote : "Sums Fri–Sun")
+          + '</span></div><div class="weekend-bets-row">'
+          + topWknd.map((r, idx) => '<button type="button" class="bet-pill" data-jump="' + r.name + '"><span>#' + (idx + 1) + " " + r.name + ' <small style="color:var(--muted)">' + r.state + '</small></span><strong>' + snowText(r.m.weekend) + "</strong></button>").join("")
+          + "</div>";
+        betsEl.querySelectorAll("[data-jump]").forEach((btn) => {
+          btn.onclick = () => focusResort(btn.dataset.jump);
+        });
+      } else {
+        betsEl.hidden = true;
+      }
+
+      renderCompare(allRows, weekendInfo);
 
       if (!rows.length) {
         listEl.innerHTML = '<div class="card empty">No resorts match this filter.</div>';
         return;
       }
 
-      let lastState = "";
-      listEl.innerHTML = rows.map((item) => {
+      listEl.innerHTML = rows.map((item, idx) => {
         const open = state.openResorts.has(item.name);
-        const storm = item.m.snow7 != null && item.m.snow7 >= 6;
+        const storm = item.m.powderDay;
+        const inCompare = state.compare.includes(item.name);
         const finiteSnow = (item.series.snow || []).filter((v) => v != null);
         const maxS = Math.max.apply(null, finiteSnow.concat([1]));
         const bars = (item.series.snow || []).map((v) => {
@@ -537,17 +687,16 @@
         const lateWarn = item.m.snow16 != null && item.m.snow16 >= 2 && item.m.lateShare > 0.4
           ? '<p class="note warn">' + Math.round(item.m.lateShare * 100) + '% of total is Days 11–16 (low confidence).</p>'
           : "";
-        const note = (item.m.snow48 != null && item.m.snow48 >= 4 ? '<p class="note">Solid next-48-hour total.</p>' : (item.m.weekend != null && item.m.weekend >= 6 ? '<p class="note">Strong Friday–Sunday total.</p>' : "")) + lateWarn;
-        const head = item.state !== lastState ? '<h2 class="state-head">' + item.state + "</h2>" : "";
-        lastState = item.state;
+        const note = (item.m.snow48 != null && item.m.snow48 >= 4 ? '<p class="note">Solid next-48-hour total.</p>' : (item.m.weekend != null && item.m.weekend >= 6 ? '<p class="note">Strong ' + weekendInfo.daysNote + ' total.</p>' : "")) + lateWarn;
         const elev = state.elevMode === "summit"
           ? "<strong>Summit " + item.summit.toLocaleString() + " ft</strong> · Base " + item.base.toLocaleString() + " ft"
           : "<strong>Base " + item.base.toLocaleString() + " ft</strong> · Summit " + item.summit.toLocaleString() + " ft";
         const rangeInfo = formatRangeOrComparison(item.pack, state.model);
-        return head + '<article class="card' + (open ? " open" : "") + (storm ? " storm-alert" : "") + '" data-name="' + item.name + '">'
-          + '<div class="card-top"><div><div class="title-row"><button class="fav-btn' + (item.isFav ? " pinned" : "") + '" type="button" data-fav="' + item.name + '" aria-label="' + (item.isFav ? "Unpin " : "Pin ") + item.name + '">' + (item.isFav ? "★" : "☆") + '</button><button class="name-btn" type="button">' + item.name + '</button><span class="state-badge">' + item.state + "</span>" + (storm ? '<span class="storm-pill">6"+</span>' : "") + '</div><div class="elev-meta">' + elev + "</div>" + note + '</div>'
+        const wkPillLabel = weekendInfo.shortRange ? "Wknd (" + weekendInfo.daysNote + ")" : "Wknd";
+        return '<article class="card' + (open ? " open" : "") + (storm ? " storm-alert" : "") + '" data-name="' + item.name + '">'
+          + '<div class="card-top"><div><div class="title-row"><span class="rank-badge">#' + (idx + 1) + '</span><button class="fav-btn' + (item.isFav ? " pinned" : "") + '" type="button" data-fav="' + item.name + '" aria-label="' + (item.isFav ? "Unpin " : "Pin ") + item.name + '">' + (item.isFav ? "★" : "☆") + '</button><button class="name-btn" type="button">' + item.name + '</button><span class="state-badge">' + item.state + "</span>" + (storm ? '<span class="storm-pill">6"+ day</span>' : "") + '<button type="button" class="compare-btn' + (inCompare ? " active" : "") + '" data-compare="' + item.name + '">' + (inCompare ? "✓ Comparing" : "+ Compare") + '</button></div><div class="elev-meta">' + elev + '</div><div class="best-day-line">Best day (7d): ' + item.m.bestDay.label + "</div>" + note + "</div>"
           + '<div class="snow-hero"><div class="snow-total">' + snowText(item.m.snow16) + "<span>" + model.label + " · " + model.horizon + "</span></div>" + (rangeInfo.text ? '<div class="model-range">' + rangeInfo.text + "</div>" : "") + (rangeInfo.disagree ? '<div class="disagree-pill">Models disagree</div>' : "") + "</div></div>"
-          + '<button class="metrics" type="button"><span class="mini-pills"><span class="mini-pill' + (state.sortBy === "snow48" ? " highlight" : "") + '">48h <strong>' + snowText(item.m.snow48) + '</strong></span><span class="mini-pill' + (state.sortBy === "weekend" ? " highlight" : "") + '">Wknd <strong>' + snowText(item.m.weekend) + '</strong></span><span class="mini-pill' + (state.sortBy === "snow7" ? " highlight" : "") + '">7d <strong>' + snowText(item.m.snow7) + '</strong></span></span><span class="sparkline" aria-hidden="true">' + bars + "</span></button>"
+          + '<button class="metrics" type="button"><span class="mini-pills"><span class="mini-pill' + (state.sortBy === "snow48" ? " highlight" : "") + '">48h <strong>' + snowText(item.m.snow48) + '</strong></span><span class="mini-pill' + (state.sortBy === "weekend" ? " highlight" : "") + '">' + wkPillLabel + ' <strong>' + snowText(item.m.weekend) + '</strong></span><span class="mini-pill' + (state.sortBy === "snow7" ? " highlight" : "") + '">7d <strong>' + snowText(item.m.snow7) + '</strong></span></span><span class="sparkline" aria-hidden="true">' + bars + "</span></button>"
           + '<div class="daily-drawer"><div class="strip">' + stripHead(model.horizon + " daily") + '<div class="daily-scroll">' + days + "</div></div>" + hourly + "</div></article>";
       }).join("");
       bindStrips();
@@ -581,6 +730,16 @@
       });
     }
 
+    function toggleCompare(name) {
+      if (state.compare.includes(name)) {
+        state.compare = state.compare.filter((n) => n !== name);
+      } else {
+        if (state.compare.length >= 3) state.compare = state.compare.slice(1);
+        state.compare.push(name);
+      }
+      syncUrl();
+      render();
+    }
     function toggleFav(name) {
       if (state.favorites.has(name)) state.favorites.delete(name);
       else state.favorites.add(name);
@@ -594,11 +753,14 @@
         const resort = RESORTS.find((r) => r.name === name);
         if (resort) fetchHourly(resort);
       }
+      syncUrl();
       render();
     }
 
     document.getElementById("resortList").onclick = (event) => {
       if (event.target.closest(".scroll-btn") || event.target.closest(".strip")) return;
+      const cmp = event.target.closest("[data-compare]");
+      if (cmp) { toggleCompare(cmp.dataset.compare); return; }
       const fav = event.target.closest("[data-fav]");
       if (fav) { toggleFav(fav.dataset.fav); return; }
       const card = event.target.closest("[data-name]");
@@ -610,10 +772,16 @@
         if (resort) fetchHourly(resort);
       });
     }
+    searchInput.oninput = (event) => {
+      state.searchQuery = event.target.value;
+      syncUrl();
+      render();
+    };
     document.getElementById("btnSummit").onclick = () => {
       state.elevMode = "summit";
       btnSummit.classList.add("active");
       btnBase.classList.remove("active");
+      syncUrl();
       render();
       refreshOpenHourly();
     };
@@ -621,6 +789,7 @@
       state.elevMode = "base";
       btnBase.classList.add("active");
       btnSummit.classList.remove("active");
+      syncUrl();
       render();
       refreshOpenHourly();
     };
@@ -628,6 +797,7 @@
       state.stormOnly = !state.stormOnly;
       event.currentTarget.classList.toggle("active", state.stormOnly);
       event.currentTarget.setAttribute("aria-pressed", state.stormOnly ? "true" : "false");
+      syncUrl();
       render();
     };
     document.getElementById("modelPills").onclick = (event) => {
@@ -636,6 +806,7 @@
       document.querySelectorAll("#modelPills .chip").forEach((chip) => chip.classList.remove("active"));
       button.classList.add("active");
       state.model = button.dataset.model;
+      syncUrl();
       render();
       refreshOpenHourly();
     };
@@ -645,6 +816,7 @@
       document.querySelectorAll("#sortPills .chip").forEach((chip) => chip.classList.remove("active"));
       button.classList.add("active");
       state.sortBy = button.dataset.sort;
+      syncUrl();
       render();
     };
     document.getElementById("stateFilters").onclick = (event) => {
@@ -653,6 +825,7 @@
       document.querySelectorAll("#stateFilters .chip").forEach((chip) => chip.classList.remove("active"));
       button.classList.add("active");
       state.stateFilter = button.dataset.state;
+      syncUrl();
       render();
     };
     document.getElementById("refreshBtn").onclick = () => { state.hourlyCache = {}; loadData(true); };
