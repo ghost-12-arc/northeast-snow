@@ -1,5 +1,5 @@
-const CACHE_NAME = "ne-snow-v10";
-const ASSETS = ["./index.html", "./forecast.js", "./manifest.json"];
+const CACHE_NAME = "ne-snow-v11";
+const ASSETS = ["./", "./index.html", "./forecast.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -24,7 +24,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
+  const isSameOrigin = url.origin === self.location.origin;
+  const isOpenMeteo = url.hostname.endsWith("open-meteo.com");
+  if (!isSameOrigin && !isOpenMeteo) return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {
@@ -34,6 +36,11 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html"))),
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return isSameOrigin ? caches.match("./index.html") : Response.error();
+        }),
+      ),
   );
 });

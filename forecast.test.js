@@ -23,6 +23,13 @@ import {
   getSeasonDateRange,
   packArchiveDaily,
   packArchiveResortItem,
+  snowToneClass,
+  formatSnow,
+  formatRain,
+  formatTemp,
+  formatWind,
+  formatElev,
+  formatBestDayLabel,
   WIND_HOLD_MPH,
 } from "./forecast.js";
 
@@ -338,4 +345,27 @@ test("packArchiveDaily derives 24h, 7d, season, 7-day table, and 30-day chart co
   const manual7 = Math.round(packed.last7Days.reduce((a, r) => a + r.snow, 0) * 10) / 10;
   assert.equal(packed.last7d, manual7);
   assert.equal(packed.seasonTotal, Math.round((30 * 0.1 + 6 * 0.5 + 1.4) * 10) / 10);
+});
+
+test("snowToneClass maps snowfall intensity tiers", () => {
+  assert.equal(snowToneClass(0), "tone-zero");
+  assert.equal(snowToneClass(null), "tone-zero");
+  assert.equal(snowToneClass(1.2), "tone-light");
+  assert.equal(snowToneClass(4.5), "tone-mod");
+  assert.equal(snowToneClass(8.0), "tone-heavy");
+  assert.equal(snowToneClass(14.0), "tone-epic");
+});
+
+test("metric and imperial formatters convert snow, rain, temp, wind, and elevation", () => {
+  assert.equal(formatSnow(2, "in"), '2"');
+  assert.equal(formatSnow(2, "metric"), "5.1 cm");
+  assert.equal(formatRain(0.5, "in"), '0.5"');
+  assert.equal(formatRain(0.5, "metric"), "13 mm");
+  assert.equal(formatTemp(32, "in"), "32°");
+  assert.equal(formatTemp(32, "metric"), "0°");
+  assert.equal(formatWind(40, "in"), "40");
+  assert.equal(formatWind(40, "metric"), "64");
+  assert.equal(formatElev(4395, "in"), "4,395 ft");
+  assert.equal(formatElev(4395, "metric"), "1,340 m");
+  assert.equal(formatBestDayLabel({ index: 1, date: "2026-12-09", snow: 2 }, "metric"), "Wed, Dec 9 · 5.1 cm");
 });

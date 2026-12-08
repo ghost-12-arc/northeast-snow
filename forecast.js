@@ -406,12 +406,12 @@ export function computeModelAgreement(pack, modelIds = LONG_RANGE_MODEL_IDS) {
   return { min, max, count: totals.length, disagree, totals };
 }
 
-export function formatRangeOrComparison(pack, selectedModelId) {
+export function formatRangeOrComparison(pack, selectedModelId, unitSystem = "in") {
   if (selectedModelId === "consensus") {
     const ag = computeModelAgreement(pack);
     if (ag.count < 2) return { text: "", disagree: false };
     return {
-      text: `${fmt(ag.min)}"–${fmt(ag.max)}" across ${ag.count} models`,
+      text: `${formatSnow(ag.min, unitSystem)}–${formatSnow(ag.max, unitSystem)} across ${ag.count} models`,
       disagree: ag.disagree,
     };
   }
@@ -420,14 +420,14 @@ export function formatRangeOrComparison(pack, selectedModelId) {
   if (model.shortRangeOnly) {
     const cons48 = sumSnow(consensusSeries.snow, 2);
     return {
-      text: cons48 == null ? model.shortLabel : `${model.shortLabel} (48h) · Consensus 48h ${fmt(cons48)}"`,
+      text: cons48 == null ? model.shortLabel : `${model.shortLabel} (48h) · Consensus 48h ${formatSnow(cons48, unitSystem)}`,
       disagree: false,
     };
   }
   const consensusTotal = sumSnow(consensusSeries.snow, 16);
   if (consensusTotal == null) return { text: model.shortLabel, disagree: false };
   return {
-    text: `${model.shortLabel} · Consensus ${fmt(consensusTotal)}"`,
+    text: `${model.shortLabel} · Consensus ${formatSnow(consensusTotal, unitSystem)}`,
     disagree: false,
   };
 }
@@ -447,7 +447,7 @@ export function sortGlobalResorts(rows, sortBy, elevMode = "summit") {
   });
 }
 
-export function buildHeroCards(rows, weekendInfo) {
+export function buildHeroCards(rows, weekendInfo, unitSystem = "in") {
   const wkLabel = weekendInfo && weekendInfo.shortRange
     ? `Weekend ${weekendInfo.shortRange} (${weekendInfo.daysNote})`
     : "Weekend (Fri–Sun)";
@@ -471,29 +471,32 @@ export function buildHeroCards(rows, weekendInfo) {
     return [
       {
         label: "All-window leader (7d)",
-        value: snowText(l7.m.snow7),
-        sub: `${l7.name} · ${snowText(l48.m.snow48)} 48h · ${snowText(lWk.m.weekend)} wknd`,
+        value: formatSnow(l7.m.snow7, unitSystem),
+        sub: `${l7.name} · ${formatSnow(l48.m.snow48, unitSystem)} 48h · ${formatSnow(lWk.m.weekend, unitSystem)} wknd`,
         resortName: l7.name,
+        snowVal: l7.m.snow7,
       },
       {
         label: `#2 ${weekendInfo?.shortRange ? "Wknd " + weekendInfo.shortRange : "Weekend"}`,
-        value: snowText(secondWk.m.weekend),
+        value: formatSnow(secondWk.m.weekend, unitSystem),
         sub: `${secondWk.name} (${secondWk.state})`,
         resortName: secondWk.name,
+        snowVal: secondWk.m.weekend,
       },
       {
         label: "#3 Next 7-day",
-        value: snowText(third7.m.snow7),
+        value: formatSnow(third7.m.snow7, unitSystem),
         sub: `${third7.name} (${third7.state})`,
         resortName: third7.name,
+        snowVal: third7.m.snow7,
       },
     ];
   }
 
   return [
-    { label: "Next 48h leader", value: snowText(l48.m.snow48), sub: `${l48.name} (${l48.state})`, resortName: l48.name },
-    { label: wkLabel, value: snowText(lWk.m.weekend), sub: `${lWk.name} (${lWk.state})`, resortName: lWk.name },
-    { label: "7-day leader", value: snowText(l7.m.snow7), sub: `${l7.name} (${l7.state})`, resortName: l7.name },
+    { label: "Next 48h leader", value: formatSnow(l48.m.snow48, unitSystem), sub: `${l48.name} (${l48.state})`, resortName: l48.name, snowVal: l48.m.snow48 },
+    { label: wkLabel, value: formatSnow(lWk.m.weekend, unitSystem), sub: `${lWk.name} (${lWk.state})`, resortName: lWk.name, snowVal: lWk.m.weekend },
+    { label: "7-day leader", value: formatSnow(l7.m.snow7, unitSystem), sub: `${l7.name} (${l7.state})`, resortName: l7.name, snowVal: l7.m.snow7 },
   ];
 }
 
@@ -845,4 +848,71 @@ export function packArchiveResortItem(summitItem, baseItem) {
     summit: packArchiveDaily(summitItem && summitItem.daily),
     base: packArchiveDaily(baseItem && baseItem.daily),
   };
+}
+
+export function snowToneClass(inches) {
+  const v = finite(inches);
+  if (v == null || v <= 0) return "tone-zero";
+  if (v < 3) return "tone-light";
+  if (v < 6) return "tone-mod";
+  if (v < 12) return "tone-heavy";
+  return "tone-epic";
+}
+
+export function formatSnow(inches, unitSystem = "in") {
+  const v = finite(inches);
+  if (v == null) return "—";
+  if (unitSystem === "metric") {
+    const cm = round1(v * 2.54);
+    return (Number.isInteger(cm) ? String(cm) : cm.toFixed(1)) + " cm";
+  }
+  return snowText(v);
+}
+
+export function formatRain(inches, unitSystem = "in") {
+  const v = finite(inches);
+  if (v == null) return "—";
+  if (unitSystem === "metric") {
+    return Math.round(v * 25.4) + " mm";
+  }
+  const s = v.toFixed(2).replace(/0$/, "");
+  return s + '"';
+}
+
+export function formatTemp(tempF, unitSystem = "in") {
+  const v = finite(tempF);
+  if (v == null) return "—";
+  if (unitSystem === "metric") {
+    return Math.round((v - 32) * (5 / 9)) + "°";
+  }
+  return Math.round(v) + "°";
+}
+
+export function formatWind(mph, unitSystem = "in") {
+  const v = finite(mph);
+  if (v == null) return "—";
+  if (unitSystem === "metric") {
+    return String(Math.round(v * 1.60934));
+  }
+  return String(Math.round(v));
+}
+
+export function windUnitLabel(unitSystem = "in") {
+  return unitSystem === "metric" ? "km/h" : "mph";
+}
+
+export function formatElev(ft, unitSystem = "in") {
+  const v = finite(ft);
+  if (v == null) return "—";
+  if (unitSystem === "metric") {
+    return Math.round(v * 0.3048).toLocaleString() + " m";
+  }
+  return Math.round(v).toLocaleString() + " ft";
+}
+
+export function formatBestDayLabel(bestDay, unitSystem = "in") {
+  if (!bestDay || bestDay.index === -1 || !bestDay.date) return "Quiet next 7d";
+  const d = new Date(bestDay.date + "T12:00:00");
+  const dayStr = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return `${dayStr} · ${formatSnow(bestDay.snow, unitSystem)}`;
 }
