@@ -225,16 +225,34 @@
     .day-cell, .hr-cell {
       flex: 0 0 auto; background: var(--surface-2); border-radius: 10px; text-align: center; box-sizing: border-box;
     }
-    .day-cell { width: 64px; min-width: 64px; max-width: 64px; padding: 8px 6px; }
-    .hr-cell { width: 68px; min-width: 68px; max-width: 68px; padding: 6px 2px; overflow: hidden; }
+    .day-cell { width: 74px; min-width: 74px; max-width: 74px; padding: 8px 5px; }
+    .hr-cell { width: 74px; min-width: 74px; max-width: 74px; padding: 6px 4px; overflow: hidden; }
     .day-cell.snow-day, .hr-cell.hr-snow { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.35); }
+    .day-cell.mix-day, .hr-cell.hr-mix { box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.42); }
     .day-cell.low-conf { opacity: 0.64; border: 1px dashed rgba(148, 163, 184, 0.32); }
     .day-conf { font-size: 9px; color: var(--muted); margin-top: 3px; text-transform: uppercase; letter-spacing: 0.03em; }
     .day-name, .hr-time { font-size: 11px; color: var(--muted); font-weight: 650; }
     .hr-time, .hr-val, .hr-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .day-snow, .hr-val { font-size: 14px; font-weight: 750; color: var(--powder); margin-top: 4px; }
     .day-snow.none, .hr-val.none { color: var(--muted); font-weight: 600; }
-    .day-temp, .hr-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .day-rain { font-size: 10px; color: #93c5fd; font-weight: 650; margin-top: 2px; }
+    .day-temp, .hr-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+    .day-wind { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .day-wind.hold, .hr-wind.hold { color: #fca5a5; font-weight: 700; }
+    .day-wind.warn, .hr-wind.warn { color: #fcd34d; font-weight: 650; }
+    .flags-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .flag-badge { font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; }
+    .flag-dry { background: rgba(34, 211, 238, 0.13); color: #67e8f9; }
+    .flag-mix { background: rgba(96, 165, 250, 0.16); color: #93c5fd; }
+    .flag-rain { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
+    .flag-wind-warn { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+    .flag-wind-hold { background: rgba(248, 113, 113, 0.2); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.35); }
+    .elev-breakdown { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .elev-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 11.5px; }
+    .elev-box-head { font-weight: 700; color: var(--text); margin-bottom: 3px; display: flex; justify-content: space-between; gap: 4px; }
+    .elev-box-head span { color: var(--muted); font-weight: 600; font-size: 10.5px; }
+    .elev-box-vals { color: var(--muted); line-height: 1.45; }
+    .elev-box-vals strong { color: var(--powder); }
     .empty, .note { color: var(--muted); font-size: 13px; }
     .note { margin-top: 8px; }
     .note.warn { color: #fcd34d; }
@@ -278,7 +296,7 @@
           </div>
           <div>
             <h1>Northeast Snow</h1>
-            <div class="sub">Base & summit · median consensus</div>
+            <div class="sub">Base & summit · 5 models + HRRR</div>
           </div>
         </div>
         <button class="btn-ghost" id="refreshBtn" type="button">Refresh</button>
@@ -297,6 +315,7 @@
       </div>
       <div class="chip-row" id="modelPills" role="group" aria-label="Weather model">
         <button class="chip active" type="button" data-model="consensus">Consensus (16d)</button>
+        <button class="chip" type="button" data-model="hrrr_conus">HRRR (48h)</button>
         <button class="chip" type="button" data-model="ecmwf_ifs">Euro (15d)</button>
         <button class="chip" type="button" data-model="gfs_seamless">GFS (16d)</button>
         <button class="chip" type="button" data-model="nbm_conus">NBM (11d)</button>
@@ -333,10 +352,10 @@
     <div class="resort-list" id="resortList"></div>
     <footer class="methodology" id="methodologyNote">
       <h2>Methodology &amp; Models</h2>
-      <p><strong>Data source:</strong> Free Open-Meteo Forecast API queried at each mountain's base and summit coordinates and elevation.</p>
-      <p><strong>Consensus:</strong> Per-day <strong>median</strong> of available models covering that day, so a single outlier run cannot skew the headline. Days 11–16 are dimmed as low confidence.</p>
-      <p><strong>Snowfall calculation:</strong> Currently uses each model's native <code>snowfall_sum</code> output (model snow-to-liquid ratio and rain/snow partitioning).</p>
-      <p><strong>Models &amp; horizons:</strong> Euro (ECMWF IFS, 9 km, 15d, 6h updates) · GFS Seamless (13–25 km, 16d, 6h) · NBM CONUS (2.5 km, 11d, 1h) · GEM Seamless (15 km, 10d, 12h).</p>
+      <p><strong>Data source:</strong> Free Open-Meteo Forecast API queried hourly at each mountain's coordinates and summit elevation, then downscaled to mid-mountain and base elevations.</p>
+      <p><strong>Consensus:</strong> Per-day <strong>median</strong> of models covering that day (5 models on Days 1–2 including HRRR, 4 on Days 3–10, 3 on Day 11, 2 on Days 12–15). Days 11–16 are dimmed as low confidence.</p>
+      <p><strong>Snowfall, rain/snow line &amp; snow ratio:</strong> Temperature and feels-like adjust with altitude at 3.57°F/1,000 ft (6.5°C/km). Snow line sits 800 ft below freezing level (using model freezing level, falling back to HRRR → GFS → lapse-rate estimate). Temperature-dependent snow-to-liquid ratio: 8:1 (≥30°F or mix), 10:1 (25–29°F), 12:1 (20–24°F), 15:1 (12–19°F), 18:1 (&lt;12°F). Lift-hold risk flags summit gusts ≥40 mph.</p>
+      <p><strong>Models &amp; horizons:</strong> HRRR CONUS (3 km, 48h, 1h updates) · Euro ECMWF IFS (9 km, 15d, 6h) · GFS Seamless (13–25 km, 16d, 6h) · NBM CONUS (2.5 km, 11d, 1h) · GEM Seamless (15 km, 10d, 12h).</p>
     </footer>
   </main>
   <script type="module">
@@ -344,9 +363,9 @@
       RESORTS,
       REAL_MODELS,
       MODELS,
+      WIND_HOLD_MPH,
+      WIND_WARN_MPH,
       ftToMeters,
-      finite,
-      median,
       snowText,
       modelById,
       seriesOf,
@@ -355,12 +374,13 @@
       sortGlobalResorts,
       buildHeroCards,
       formatRangeOrComparison,
-      packPoint,
+      packHourlyResortItem,
+      getHourlyRowsForView,
       stateToQueryString,
       parseQueryState,
     } from "./forecast.js";
 
-    const CACHE_KEY = "ne_snow_forecast_cache_v6";
+    const CACHE_KEY = "ne_snow_forecast_cache_v7";
     const FAV_KEY = "ne_snow_favorites_v1";
     const btnSummit = document.getElementById("btnSummit");
     const btnBase = document.getElementById("btnBase");
@@ -380,8 +400,6 @@
       openResorts: new Set(urlInit.openResorts || []),
       compare: urlInit.compare || [],
       book: null,
-      hourlyCache: {},
-      hourlyLoading: new Set(),
       lastUpdatedTs: null
     };
 
@@ -421,69 +439,23 @@
     }
 
     async function fetchAllModels() {
-      const lats = [];
-      const lons = [];
-      const elevs = [];
-      RESORTS.forEach((resort) => {
-        lats.push(resort.lat, resort.lat);
-        lons.push(resort.lon, resort.lon);
-        elevs.push(ftToMeters(resort.summit), ftToMeters(resort.base));
-      });
+      const lats = RESORTS.map((r) => r.lat);
+      const lons = RESORTS.map((r) => r.lon);
+      const elevs = RESORTS.map((r) => ftToMeters(r.summit));
       const models = REAL_MODELS.map((m) => m.api).join(",");
       const url = "https://api.open-meteo.com/v1/forecast"
         + "?latitude=" + lats.join(",")
         + "&longitude=" + lons.join(",")
         + "&elevation=" + elevs.join(",")
-        + "&daily=snowfall_sum,temperature_2m_max,temperature_2m_min"
+        + "&hourly=precipitation,temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,freezing_level_height"
         + "&models=" + models
-        + "&temperature_unit=fahrenheit&precipitation_unit=inch"
+        + "&temperature_unit=fahrenheit&precipitation_unit=inch&wind_speed_unit=mph"
         + "&timezone=America%2FNew_York&forecast_days=16";
       const data = await fetchWithRetry(url);
       const list = Array.isArray(data) ? data : [data];
-      if (list.length !== RESORTS.length * 2) throw new Error("Forecast response did not match the resort list");
-      return RESORTS.map((_, i) => ({ summit: packPoint(list[i * 2]), base: packPoint(list[i * 2 + 1]) }));
-    }
-
-    async function fetchHourly(resort) {
-      const key = resort.name + "_" + state.elevMode + "_" + state.model;
-      if (state.hourlyCache[key] || state.hourlyLoading.has(key)) return;
-      state.hourlyLoading.add(key);
-      render();
-      try {
-        const model = modelById(state.model);
-        const apiModels = model.id === "consensus" ? REAL_MODELS.map((m) => m.api).join(",") : model.api;
-        const elev = ftToMeters(state.elevMode === "summit" ? resort.summit : resort.base);
-        const url = "https://api.open-meteo.com/v1/forecast?latitude=" + resort.lat
-          + "&longitude=" + resort.lon + "&elevation=" + elev
-          + "&hourly=snowfall,temperature_2m&models=" + apiModels
-          + "&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=America%2FNew_York&forecast_days=4";
-        const data = await fetchWithRetry(url);
-        const hourly = data.hourly || {};
-        const times = hourly.time || [];
-        const now = new Date();
-        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()).getTime();
-        const rows = [];
-        for (let i = 0; i < times.length && rows.length < 48; i++) {
-          if (new Date(times[i]).getTime() < start) continue;
-          let snowVal = null;
-          let tempVal = null;
-          if (model.id === "consensus") {
-            snowVal = median(REAL_MODELS.map((m) => finite((hourly["snowfall_" + m.api] || [])[i])));
-            tempVal = median(REAL_MODELS.map((m) => finite((hourly["temperature_2m_" + m.api] || [])[i])));
-          } else {
-            const snowArr = hourly["snowfall_" + model.api] || hourly.snowfall || [];
-            const tempArr = hourly["temperature_2m_" + model.api] || hourly.temperature_2m || [];
-            snowVal = finite(snowArr[i]);
-            tempVal = finite(tempArr[i]);
-          }
-          rows.push({ time: times[i], snow: snowVal, temp: tempVal });
-        }
-        state.hourlyCache[key] = rows;
-      } catch (e) {
-        state.hourlyCache[key] = "ERROR";
-      }
-      state.hourlyLoading.delete(key);
-      render();
+      if (list.length !== RESORTS.length) throw new Error("Forecast response did not match the resort list");
+      const nowMs = Date.now();
+      return RESORTS.map((resort, i) => packHourlyResortItem(list[i], resort, nowMs));
     }
 
     function timeAgo(ts) {
@@ -521,16 +493,12 @@
         state.book = await fetchAllModels();
         state.lastUpdatedTs = Date.now();
         localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: state.lastUpdatedTs, book: state.book }));
-        statusText.textContent = "Open-Meteo · 4-model median consensus";
+        statusText.textContent = "Open-Meteo · 5-model consensus + HRRR";
         refreshBadge();
         render();
-        refreshOpenHourly();
       } catch (e) {
         statusText.textContent = state.book ? "Showing saved forecast" : "Couldn’t reach the forecast";
-        if (state.book) {
-          render();
-          refreshOpenHourly();
-        }
+        if (state.book) render();
       }
     }
 
@@ -542,11 +510,7 @@
 
     function focusResort(name) {
       if (!name) return;
-      if (!state.openResorts.has(name)) {
-        state.openResorts.add(name);
-        const resort = RESORTS.find((r) => r.name === name);
-        if (resort) fetchHourly(resort);
-      }
+      state.openResorts.add(name);
       syncUrl();
       render();
       const card = document.querySelector('.card[data-name="' + CSS.escape(name) + '"]');
@@ -598,10 +562,24 @@
       const q = state.searchQuery.trim().toLowerCase();
 
       const allRows = RESORTS.map((resort, index) => {
-        const pack = state.book[index][state.elevMode];
+        const bookItem = state.book[index];
+        const pack = bookItem[state.elevMode];
         const series = seriesOf(pack, state.model);
         const m = metrics(series);
-        return { ...resort, pack, series, m, isFav: state.favorites.has(resort.name) };
+        const summitSeries = seriesOf(bookItem.summit, state.model);
+        const midSeries = seriesOf(bookItem.mid, state.model);
+        const baseSeries = seriesOf(bookItem.base, state.model);
+        return {
+          ...resort,
+          index,
+          pack,
+          series,
+          m,
+          summitM: metrics(summitSeries),
+          midM: metrics(midSeries),
+          baseM: metrics(baseSeries),
+          isFav: state.favorites.has(resort.name),
+        };
       });
 
       const sampleDates = allRows[0]?.series?.dates || [];
@@ -665,26 +643,67 @@
         }).join("");
         const days = (item.series.dates || []).map((dt, i) => {
           const s = item.series.snow[i];
+          const r = item.series.rain ? item.series.rain[i] : 0;
+          const pt = item.series.precipType ? item.series.precipType[i] : null;
           const hi = item.series.tMax[i];
           const lo = item.series.tMin[i];
+          const fLo = item.series.feelsMin ? item.series.feelsMin[i] : null;
+          const w = item.series.maxWind ? item.series.maxWind[i] : null;
+          const g = item.series.maxGust ? item.series.maxGust[i] : null;
           const beyond = s == null;
           const lowConf = i >= 10;
-          return '<div class="day-cell' + (!beyond && s > 0 ? " snow-day" : "") + (lowConf ? " low-conf" : "") + '"><div class="day-name">' + dayLabel(dt) + '</div><div class="day-snow' + (beyond || s === 0 ? " none" : "") + '">' + snowText(s) + '</div><div class="day-temp">' + (hi == null || lo == null ? "—" : hi + "° / " + lo + "°") + '</div>' + (lowConf ? '<div class="day-conf">Low conf</div>' : "") + "</div>";
+          const isMixOrRain = !beyond && (pt === "mix" || pt === "rain" || (r != null && r >= 0.05));
+          const windCls = g != null && g >= WIND_HOLD_MPH ? " hold" : (g != null && g >= WIND_WARN_MPH ? " warn" : "");
+          return '<div class="day-cell' + (!beyond && s > 0 ? " snow-day" : "") + (isMixOrRain ? " mix-day" : "") + (lowConf ? " low-conf" : "") + '">'
+            + '<div class="day-name">' + dayLabel(dt) + '</div>'
+            + '<div class="day-snow' + (beyond || s === 0 ? " none" : "") + '">' + snowText(s) + '</div>'
+            + (isMixOrRain && r >= 0.03 ? '<div class="day-rain">' + (pt === "mix" ? "Mix " : "💧") + r.toFixed(2).replace(/0$/, "") + '"</div>' : "")
+            + '<div class="day-temp">' + (hi == null || lo == null ? "—" : hi + "°/" + lo + "°") + '</div>'
+            + (fLo != null ? '<div class="day-temp">FL ' + fLo + '°</div>' : "")
+            + (g != null ? '<div class="day-wind' + windCls + '">' + (g >= WIND_HOLD_MPH ? "💨" : "") + (w ?? "—") + "/" + g + 'm</div>' : "")
+            + (lowConf ? '<div class="day-conf">Low conf</div>' : "") + "</div>";
         }).join("");
-        const hKey = item.name + "_" + state.elevMode + "_" + state.model;
-        const hData = state.hourlyCache[hKey];
         let hourly = "";
         if (open) {
-          if (state.hourlyLoading.has(hKey)) hourly = '<p class="note">Loading the next 48 hours…</p>';
-          else if (hData === "ERROR") hourly = '<p class="note">Hourly timeline isn’t available.</p>';
-          else if (Array.isArray(hData)) {
-            hourly = '<div class="strip">' + stripHead("Next 48 hours") + '<div class="hourly-scroll">' + hData.map((h) => {
+          const hData = getHourlyRowsForView(state.book[item.index], item, state.elevMode, state.model);
+          if (!hData.length) hourly = '<p class="note">Hourly timeline isn’t available for this view.</p>';
+          else {
+            hourly = '<div class="strip">' + stripHead("Next 48 hours (" + state.elevMode + " · temp/FL · wind/gust)") + '<div class="hourly-scroll">' + hData.map((h) => {
               const beyond = h.snow == null;
-              return '<div class="hr-cell' + (!beyond && h.snow > 0 ? " hr-snow" : "") + '"><div class="hr-time">' + hourLabel(h.time) + '</div><div class="hr-val' + (beyond || h.snow === 0 ? " none" : "") + '">' + (beyond ? "—" : (h.snow > 0 ? snowText(h.snow) : (h.temp == null ? "—" : Math.round(h.temp) + "°"))) + '</div><div class="hr-sub">' + (h.temp == null ? "—" : Math.round(h.temp) + "°") + "</div></div>";
+              const isMixOrRain = !beyond && (h.type === "mix" || h.type === "rain");
+              const icon = h.type === "snow" ? "❄️" : (h.type === "mix" ? "🌨️" : (h.type === "rain" ? "🌧️" : "☁️"));
+              const valStr = beyond ? "—" : (h.snow > 0 ? snowText(h.snow) : (h.rain > 0 ? h.rain.toFixed(2) + '"' : (h.temp == null ? "—" : h.temp + "°")));
+              const windCls = h.gust != null && h.gust >= WIND_HOLD_MPH ? " hold" : (h.gust != null && h.gust >= WIND_WARN_MPH ? " warn" : "");
+              return '<div class="hr-cell' + (!beyond && h.snow > 0 ? " hr-snow" : "") + (isMixOrRain ? " hr-mix" : "") + '">'
+                + '<div class="hr-time">' + hourLabel(h.time) + '</div>'
+                + '<div class="hr-val' + (beyond || (h.snow === 0 && h.rain === 0) ? " none" : "") + '">' + icon + " " + valStr + '</div>'
+                + '<div class="hr-sub">' + (h.temp == null ? "—" : h.temp + "°") + (h.feels != null ? " · FL " + h.feels + "°" : "") + '</div>'
+                + '<div class="hr-sub hr-wind' + windCls + '">' + (h.wind ?? "—") + "/" + (h.gust ?? "—") + ' mph</div>'
+                + "</div>";
             }).join("") + "</div></div>";
           }
         }
-        const lateWarn = item.m.snow16 != null && item.m.snow16 >= 2 && item.m.lateShare > 0.4
+        const badges = [];
+        if (item.summitM.maxGust3 >= WIND_HOLD_MPH) badges.push('<span class="flag-badge flag-wind-hold">💨 Lift-hold risk (' + item.summitM.maxGust3 + ' mph summit)</span>');
+        else if (item.summitM.maxGust3 >= WIND_WARN_MPH) badges.push('<span class="flag-badge flag-wind-warn">🌬️ Gusty summit (' + item.summitM.maxGust3 + ' mph)</span>');
+        if (item.baseM.rain7 >= 0.15 && item.summitM.snow7 >= 1 && item.summitM.rain7 < 0.1) {
+          badges.push('<span class="flag-badge flag-mix">💧 Rain at base (' + item.baseM.rain7 + '") / Snow at summit</span>');
+        } else if (item.m.rain7 >= 0.2 && item.m.snow7 >= 0.5) {
+          badges.push('<span class="flag-badge flag-rain">🌧️ Rain/Mix risk (' + item.m.rain7 + '" rain 7d)</span>');
+        } else if (item.m.snow7 >= 2 && item.m.rain7 < 0.05) {
+          badges.push('<span class="flag-badge flag-dry">❄️ All-snow next 7d</span>');
+        }
+        const badgesHtml = badges.length ? '<div class="flags-row">' + badges.join("") + "</div>" : "";
+
+        const midElev = Math.round((item.summit + item.base) / 2);
+        const elevBreakdown = '<div class="elev-breakdown">'
+          + '<div class="elev-box"><div class="elev-box-head">Summit <span>' + item.summit.toLocaleString() + ' ft</span></div><div class="elev-box-vals">48h <strong>' + snowText(item.summitM.snow48) + '</strong> · 7d <strong>' + snowText(item.summitM.snow7) + '</strong> · ' + (item.summitM.rain7 >= 0.05 ? item.summitM.rain7 + '" rain' : 'Dry') + '</div></div>'
+          + '<div class="elev-box"><div class="elev-box-head">Mid <span>' + midElev.toLocaleString() + ' ft</span></div><div class="elev-box-vals">48h <strong>' + snowText(item.midM.snow48) + '</strong> · 7d <strong>' + snowText(item.midM.snow7) + '</strong> · ' + (item.midM.rain7 >= 0.05 ? item.midM.rain7 + '" rain' : 'Dry') + '</div></div>'
+          + '<div class="elev-box"><div class="elev-box-head">Base <span>' + item.base.toLocaleString() + ' ft</span></div><div class="elev-box-vals">48h <strong>' + snowText(item.baseM.snow48) + '</strong> · 7d <strong>' + snowText(item.baseM.snow7) + '</strong> · ' + (item.baseM.rain7 >= 0.05 ? item.baseM.rain7 + '" rain' : 'Dry') + '</div></div>'
+          + "</div>";
+
+        const headlineVal = model.shortRangeOnly ? item.m.snow48 : item.m.snow16;
+        const lateWarn = !model.shortRangeOnly && item.m.snow16 != null && item.m.snow16 >= 2 && item.m.lateShare > 0.4
           ? '<p class="note warn">' + Math.round(item.m.lateShare * 100) + '% of total is Days 11–16 (low confidence).</p>'
           : "";
         const note = (item.m.snow48 != null && item.m.snow48 >= 4 ? '<p class="note">Solid next-48-hour total.</p>' : (item.m.weekend != null && item.m.weekend >= 6 ? '<p class="note">Strong ' + weekendInfo.daysNote + ' total.</p>' : "")) + lateWarn;
@@ -694,10 +713,10 @@
         const rangeInfo = formatRangeOrComparison(item.pack, state.model);
         const wkPillLabel = weekendInfo.shortRange ? "Wknd (" + weekendInfo.daysNote + ")" : "Wknd";
         return '<article class="card' + (open ? " open" : "") + (storm ? " storm-alert" : "") + '" data-name="' + item.name + '">'
-          + '<div class="card-top"><div><div class="title-row"><span class="rank-badge">#' + (idx + 1) + '</span><button class="fav-btn' + (item.isFav ? " pinned" : "") + '" type="button" data-fav="' + item.name + '" aria-label="' + (item.isFav ? "Unpin " : "Pin ") + item.name + '">' + (item.isFav ? "★" : "☆") + '</button><button class="name-btn" type="button">' + item.name + '</button><span class="state-badge">' + item.state + "</span>" + (storm ? '<span class="storm-pill">6"+ day</span>' : "") + '<button type="button" class="compare-btn' + (inCompare ? " active" : "") + '" data-compare="' + item.name + '">' + (inCompare ? "✓ Comparing" : "+ Compare") + '</button></div><div class="elev-meta">' + elev + '</div><div class="best-day-line">Best day (7d): ' + item.m.bestDay.label + "</div>" + note + "</div>"
-          + '<div class="snow-hero"><div class="snow-total">' + snowText(item.m.snow16) + "<span>" + model.label + " · " + model.horizon + "</span></div>" + (rangeInfo.text ? '<div class="model-range">' + rangeInfo.text + "</div>" : "") + (rangeInfo.disagree ? '<div class="disagree-pill">Models disagree</div>' : "") + "</div></div>"
+          + '<div class="card-top"><div><div class="title-row"><span class="rank-badge">#' + (idx + 1) + '</span><button class="fav-btn' + (item.isFav ? " pinned" : "") + '" type="button" data-fav="' + item.name + '" aria-label="' + (item.isFav ? "Unpin " : "Pin ") + item.name + '">' + (item.isFav ? "★" : "☆") + '</button><button class="name-btn" type="button">' + item.name + '</button><span class="state-badge">' + item.state + "</span>" + (storm ? '<span class="storm-pill">6"+ day</span>' : "") + '<button type="button" class="compare-btn' + (inCompare ? " active" : "") + '" data-compare="' + item.name + '">' + (inCompare ? "✓ Comparing" : "+ Compare") + '</button></div><div class="elev-meta">' + elev + '</div><div class="best-day-line">Best day (7d): ' + item.m.bestDay.label + "</div>" + badgesHtml + note + "</div>"
+          + '<div class="snow-hero"><div class="snow-total">' + snowText(headlineVal) + "<span>" + model.label + " · " + model.horizon + "</span></div>" + (rangeInfo.text ? '<div class="model-range">' + rangeInfo.text + "</div>" : "") + (rangeInfo.disagree ? '<div class="disagree-pill">Models disagree</div>' : "") + "</div></div>"
           + '<button class="metrics" type="button"><span class="mini-pills"><span class="mini-pill' + (state.sortBy === "snow48" ? " highlight" : "") + '">48h <strong>' + snowText(item.m.snow48) + '</strong></span><span class="mini-pill' + (state.sortBy === "weekend" ? " highlight" : "") + '">' + wkPillLabel + ' <strong>' + snowText(item.m.weekend) + '</strong></span><span class="mini-pill' + (state.sortBy === "snow7" ? " highlight" : "") + '">7d <strong>' + snowText(item.m.snow7) + '</strong></span></span><span class="sparkline" aria-hidden="true">' + bars + "</span></button>"
-          + '<div class="daily-drawer"><div class="strip">' + stripHead(model.horizon + " daily") + '<div class="daily-scroll">' + days + "</div></div>" + hourly + "</div></article>";
+          + '<div class="daily-drawer">' + elevBreakdown + '<div class="strip">' + stripHead(model.horizon + " daily (temp · FL · wind/gust)") + '<div class="daily-scroll">' + days + "</div></div>" + hourly + "</div></article>";
       }).join("");
       bindStrips();
     }
@@ -748,11 +767,7 @@
     }
     function toggleCard(name) {
       if (state.openResorts.has(name)) state.openResorts.delete(name);
-      else {
-        state.openResorts.add(name);
-        const resort = RESORTS.find((r) => r.name === name);
-        if (resort) fetchHourly(resort);
-      }
+      else state.openResorts.add(name);
       syncUrl();
       render();
     }
@@ -766,12 +781,6 @@
       const card = event.target.closest("[data-name]");
       if (card) toggleCard(card.dataset.name);
     };
-    function refreshOpenHourly() {
-      state.openResorts.forEach((name) => {
-        const resort = RESORTS.find((r) => r.name === name);
-        if (resort) fetchHourly(resort);
-      });
-    }
     searchInput.oninput = (event) => {
       state.searchQuery = event.target.value;
       syncUrl();
@@ -783,7 +792,6 @@
       btnBase.classList.remove("active");
       syncUrl();
       render();
-      refreshOpenHourly();
     };
     document.getElementById("btnBase").onclick = () => {
       state.elevMode = "base";
@@ -791,7 +799,6 @@
       btnSummit.classList.remove("active");
       syncUrl();
       render();
-      refreshOpenHourly();
     };
     document.getElementById("stormFilterBtn").onclick = (event) => {
       state.stormOnly = !state.stormOnly;
@@ -808,7 +815,6 @@
       state.model = button.dataset.model;
       syncUrl();
       render();
-      refreshOpenHourly();
     };
     document.getElementById("sortPills").onclick = (event) => {
       const button = event.target.closest("[data-sort]");
@@ -828,7 +834,7 @@
       syncUrl();
       render();
     };
-    document.getElementById("refreshBtn").onclick = () => { state.hourlyCache = {}; loadData(true); };
+    document.getElementById("refreshBtn").onclick = () => { loadData(true); };
 
     loadData(false);
     if ("serviceWorker" in navigator) {

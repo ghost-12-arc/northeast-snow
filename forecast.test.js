@@ -13,6 +13,13 @@ import {
   buildHeroCards,
   stateToQueryString,
   parseQueryState,
+  tempAtElevation,
+  getFreezingLevelFt,
+  snowRatioForTemp,
+  classifyPrecipHour,
+  packHourlyResortItem,
+  getHourlyRowsForView,
+  WIND_HOLD_MPH,
 } from "./forecast.js";
 
 function makeDates(n = 16) {
@@ -167,4 +174,112 @@ test("URL query state roundtrips view options, open resorts, and compare selecti
   assert.equal(parsed.searchQuery, "jay");
   assert.deepEqual(parsed.openResorts, ["Stowe", "Jay Peak"]);
   assert.deepEqual(parsed.compare, ["Stowe", "Sugarloaf"]);
+});
+
+test("snowRatioForTemp and classifyPrecipHour respect elevation rain/snow line", () => {
+  assert.equal(snowRatioForTemp(31), 8);
+  assert.equal(snowRatioForTemp(27), 10);
+  assert.equal(snowRatioForTemp(22), 12);
+  assert.equal(snowRatioForTemp(15), 15);
+  assert.equal(snowRatioForTemp(8), 18);
+
+  // Summit at 4,395 ft (28F) gets 10:1 snow while Base at 1,559 ft (38F) gets rain when freezing level is 3,400 ft
+  const summitTemp = 28;
+  const baseTemp = tempAtElevation(summitTemp, 4395, 1559);
+  assert.ok(baseTemp > 37);
+  const fzlFt = 3400; // snow line = 2,600 ft
+  const summitRes = classifyPrecipHour({ precipIn: 0.5, tempF: summitTemp, elevFt: 4395, freezingLevelFt: fzlFt });
+  const baseRes = classifyPrecipHour({ precipIn: 0.5, tempF: baseTemp, elevFt: 1559, freezingLevelFt: fzlFt });
+  assert.equal(summitRes.type, "snow");
+  assert.equal(summitRes.snowIn, 5.0);
+  assert.equal(summitRes.rainIn, 0);
+  assert.equal(baseRes.type, "rain");
+  assert.equal(baseRes.snowIn, 0);
+  assert.equal(baseRes.rainIn, 0.5);
+
+  // Mid-mountain in mix zone (33F, near snow line)
+  const midRes = classifyPrecipHour({ precipIn: 0.5, tempF: 33.5, elevFt: 2400, freezingLevelFt: fzlFt });
+  assert.equal(midRes.type, "mix");
+  assert.ok(midRes.snowIn > 0 && midRes.rainIn > 0);
+});
+
+test("getFreezingLevelFt falls back cleanly HRRR -> GFS -> lapse rate", () => {
+  assert.equal(Math.round(getFreezingLevelFt({ modelFzlM: 1000, hrrrFzlM: 900, gfsFzlM: 800, summitTempF: 20, summitFt: 4000 })), 3281);
+  assert.equal(Math.round(getFreezingLevelFt({ modelFzlM: null, hrrrFzlM: 900, gfsFzlM: 800, summitTempF: 20, summitFt: 4000 })), 2953);
+  assert.equal(Math.round(getFreezingLevelFt({ modelFzlM: null, hrrrFzlM: null, gfsFzlM: 800, summitTempF: 20, summitFt: 4000 })), 2625);
+  const lapseFzl = getFreezingLevelFt({ modelFzlM: null, hrrrFzlM: null, gfsFzlM: null, summitTempF: 28.434, summitFt: 4000 });
+  assert.ok(Math.abs(lapseFzl - 3000) < 20);
+});
+
+test("packHourlyResortItem includes HRRR in days 0-1, aggregates summit/mid/base, and preserves wind/feels", () => {
+  const times = [];
+  for (let d = 0; d < 3; d++) {
+    for (let h = 0; h < 24; h++) {
+      const dd = String(8 + d).padStart(2, "0");
+      const hh = String(h).padStart(2, "0");
+      times.push(`2026-12-${dd}T${hh}:00`);
+    }
+  }
+  const n = times.length;
+  // Day 0: warm base (summit 28F -> base ~38F), Day 1: cold (summit 20F -> base ~30F), Day 2: dry
+  const temps = times.map((_, i) => (i < 24 ? 28 : 20));
+  const precip = times.map((_, i) => (i === 12 ? 0.5 : (i === 30 ? 0.2 : 0)));
+  const gusts = times.map((_, i) => (i === 12 ? 45 : 22));
+  const hrrrP = times.map((_, i) => (i < 48 ? precip[i] : null));
+  const hrrrT = times.map((_, i) => (i < 48 ? temps[i] : null));
+
+  const item = {
+    hourly: {
+      time: times,
+      precipitation_ncep_hrrr_conus: hrrrP,
+      temperature_2m_ncep_hrrr_conus: hrrrT,
+      apparent_temperature_ncep_hrrr_conus: hrrrT.map((v) => (v == null ? null : v - 10)),
+      wind_speed_10m_ncep_hrrr_conus: times.map((_, i) => (i < 48 ? 25 : null)),
+      wind_gusts_10m_ncep_hrrr_conus: times.map((_, i) => (i < 48 ? gusts[i] : null)),
+      freezing_level_height_ncep_hrrr_conus: times.map((_, i) => (i < 24 ? 950 : (i < 48 ? 400 : null))),
+      precipitation_ecmwf_ifs: precip,
+      temperature_2m_ecmwf_ifs: temps,
+      apparent_temperature_ecmwf_ifs: temps.map((v) => v - 10),
+      wind_speed_10m_ecmwf_ifs: Array(n).fill(25),
+      wind_gusts_10m_ecmwf_ifs: gusts,
+      precipitation_gfs_seamless: precip,
+      temperature_2m_gfs_seamless: temps,
+      apparent_temperature_gfs_seamless: temps.map((v) => v - 10),
+      wind_speed_10m_gfs_seamless: Array(n).fill(25),
+      wind_gusts_10m_gfs_seamless: gusts,
+      freezing_level_height_gfs_seamless: times.map((_, i) => (i < 24 ? 950 : 400)),
+      precipitation_ncep_nbm_conus: precip,
+      temperature_2m_ncep_nbm_conus: temps,
+      apparent_temperature_ncep_nbm_conus: temps.map((v) => v - 10),
+      wind_speed_10m_ncep_nbm_conus: Array(n).fill(25),
+      wind_gusts_10m_ncep_nbm_conus: gusts,
+      precipitation_gem_seamless: precip,
+      temperature_2m_gem_seamless: temps,
+      apparent_temperature_gem_seamless: temps.map((v) => v - 10),
+      wind_speed_10m_gem_seamless: Array(n).fill(25),
+      wind_gusts_10m_gem_seamless: gusts,
+    },
+  };
+  const stowe = { name: "Stowe", state: "VT", base: 1559, summit: 4395 };
+  const nowMs = new Date("2026-12-08T10:00:00").getTime();
+  const packed = packHourlyResortItem(item, stowe, nowMs);
+
+  // Day 0: Summit gets 5.0" snow, Base gets 0" snow & 0.5" rain!
+  assert.equal(packed.summit.hrrr_conus.snow[0], 5.0);
+  assert.equal(packed.base.hrrr_conus.snow[0], 0);
+  assert.equal(packed.base.hrrr_conus.rain[0], 0.5);
+  assert.equal(packed.base.hrrr_conus.precipType[0], "rain");
+  assert.equal(packed.summit.hrrr_conus.maxGust[0], 45);
+  assert.ok(packed.summit.hrrr_conus.maxGust[0] >= WIND_HOLD_MPH);
+  assert.equal(packed.summit.hrrr_conus.feelsMin[0], 18);
+  assert.equal(packed.summit.hrrr_conus.snow[2], null); // HRRR beyond 48h
+
+  const cons = computeConsensusSeries(packed.summit);
+  assert.equal(cons.modelCount[0], 5); // Includes HRRR on day 0
+  assert.equal(cons.modelCount[2], 4); // Excludes HRRR on day 2
+
+  const hRows = getHourlyRowsForView(packed, stowe, "summit", "consensus");
+  assert.equal(hRows.length, 48);
+  assert.equal(hRows[2].snow, 5.0);
+  assert.equal(hRows[2].gust, 45);
 });
