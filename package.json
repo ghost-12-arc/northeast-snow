@@ -5,6 +5,6 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "lint": "node --check forecast.js && node --check sw.js && node --check forecast.test.js"
+    "check": "node --check app.js forecast-math.js"
   }
 }
