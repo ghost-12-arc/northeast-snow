@@ -19,6 +19,7 @@ import {
   classifyPrecipHour,
   packHourlyResortItem,
   getHourlyRowsForView,
+  computeSubtotals,
   WIND_HOLD_MPH,
 } from "./forecast.js";
 
@@ -52,9 +53,26 @@ test("computeConsensusSeries uses per-day median and resists single outlier mode
   assert.equal(consensus.snow[0], 0.2); // median(0.0, 0.1, 0.3, 0.4) = 0.2
   assert.equal(consensus.snow[1], 1.1); // median(0.8, 0.8, 1.3, 2.9) = 1.05 -> 1.1
   assert.equal(consensus.modelCount[1], 4);
-  assert.equal(consensus.modelCount[13], 2); // only euro & gfs on day 14 (idx 13)
-  assert.equal(consensus.snow[13], 2.9); // median(0, 5.8) = 2.9
-  assert.equal(consensus.modelCount[15], 1); // only gfs on day 16
+  // Option A: on day 14 (idx 13), only euro & gfs cover (<3 models), so gfs is excluded -> euro only (0)
+  assert.equal(consensus.modelCount[13], 1);
+  assert.equal(consensus.snow[13], 0);
+  // Day 16 (idx 15) only gfs covers (<3 models) -> excluded -> null (beyond consensus horizon)
+  assert.equal(consensus.modelCount[15], 0);
+  assert.equal(consensus.snow[15], null);
+});
+
+test("computeSubtotals and metrics match exact sum of visible daily values", () => {
+  const dates = makeDates(16);
+  const dailySnow = [1.2, 2.4, 0.0, 3.1, 1.9, 0.5, 0.2, 1.1, 0.0, 0.4, 0.8, 0.0, 0.3, null, null, null];
+  const m = metrics({ dates, snow: dailySnow });
+  const manualSum = (indices) => {
+    const vals = indices.map((i) => dailySnow[i]).filter((v) => v != null);
+    return Math.round(vals.reduce((a, b) => a + b, 0) * 10) / 10;
+  };
+  assert.equal(m.snow48, manualSum([0, 1]));
+  assert.equal(m.weekend, manualSum(getWeekendInfo(dates).indices));
+  assert.equal(m.snow7, manualSum([0, 1, 2, 3, 4, 5, 6]));
+  assert.equal(m.snow16, manualSum(dailySnow.map((_, i) => i)));
 });
 
 test("computeModelAgreement flags strong divergence (>2x and >=2 in)", () => {

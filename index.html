@@ -230,7 +230,11 @@
     .day-cell.snow-day, .hr-cell.hr-snow { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.35); }
     .day-cell.mix-day, .hr-cell.hr-mix { box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.42); }
     .day-cell.low-conf { opacity: 0.64; border: 1px dashed rgba(148, 163, 184, 0.32); }
+    .day-cell.beyond-horizon { opacity: 0.44; border: 1px dashed rgba(148, 163, 184, 0.22); }
     .day-conf { font-size: 9px; color: var(--muted); margin-top: 3px; text-transform: uppercase; letter-spacing: 0.03em; }
+    .status-bar.error #statusText { color: #fca5a5; font-weight: 650; }
+    .status-bar.cached #statusText { color: #fcd34d; }
+    .btn-ghost:disabled { opacity: 0.55; cursor: wait; }
     .day-name, .hr-time { font-size: 11px; color: var(--muted); font-weight: 650; }
     .hr-time, .hr-val, .hr-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .day-snow, .hr-val { font-size: 14px; font-weight: 750; color: var(--powder); margin-top: 4px; }
@@ -314,7 +318,7 @@
         </div>
       </div>
       <div class="chip-row" id="modelPills" role="group" aria-label="Weather model">
-        <button class="chip active" type="button" data-model="consensus">Consensus (16d)</button>
+        <button class="chip active" type="button" data-model="consensus">Consensus (15d)</button>
         <button class="chip" type="button" data-model="hrrr_conus">HRRR (48h)</button>
         <button class="chip" type="button" data-model="ecmwf_ifs">Euro (15d)</button>
         <button class="chip" type="button" data-model="gfs_seamless">GFS (16d)</button>
@@ -353,7 +357,7 @@
     <footer class="methodology" id="methodologyNote">
       <h2>Methodology &amp; Models</h2>
       <p><strong>Data source:</strong> Free Open-Meteo Forecast API queried hourly at each mountain's coordinates and summit elevation, then downscaled to mid-mountain and base elevations.</p>
-      <p><strong>Consensus:</strong> Per-day <strong>median</strong> of models covering that day (5 models on Days 1–2 including HRRR, 4 on Days 3–10, 3 on Day 11, 2 on Days 12–15). Days 11–16 are dimmed as low confidence.</p>
+      <p><strong>Consensus:</strong> Per-day <strong>median</strong> of models covering that day (5 models on Days 1–2 including HRRR, 4 on Days 3–10, 3 on Day 11, Euro-only on Days 12–15 — GFS is excluded when fewer than 3 models cover a day so single-model outliers cannot skew late-range totals). Days 11–16 are dimmed as low confidence.</p>
       <p><strong>Snowfall, rain/snow line &amp; snow ratio:</strong> Temperature and feels-like adjust with altitude at 3.57°F/1,000 ft (6.5°C/km). Snow line sits 800 ft below freezing level (using model freezing level, falling back to HRRR → GFS → lapse-rate estimate). Temperature-dependent snow-to-liquid ratio: 8:1 (≥30°F or mix), 10:1 (25–29°F), 12:1 (20–24°F), 15:1 (12–19°F), 18:1 (&lt;12°F). Lift-hold risk flags summit gusts ≥40 mph.</p>
       <p><strong>Models &amp; horizons:</strong> HRRR CONUS (3 km, 48h, 1h updates) · Euro ECMWF IFS (9 km, 15d, 6h) · GFS Seamless (13–25 km, 16d, 6h) · NBM CONUS (2.5 km, 11d, 1h) · GEM Seamless (15 km, 10d, 12h).</p>
     </footer>
@@ -380,7 +384,7 @@
       parseQueryState,
     } from "./forecast.js";
 
-    const CACHE_KEY = "ne_snow_forecast_cache_v7";
+    const CACHE_KEY = "ne_snow_forecast_cache_v8";
     const FAV_KEY = "ne_snow_favorites_v1";
     const btnSummit = document.getElementById("btnSummit");
     const btnBase = document.getElementById("btnBase");
@@ -400,7 +404,9 @@
       openResorts: new Set(urlInit.openResorts || []),
       compare: urlInit.compare || [],
       book: null,
-      lastUpdatedTs: null
+      lastUpdatedTs: null,
+      dataSource: "loading",
+      isRefreshing: false
     };
 
     function syncUrl() {
@@ -458,48 +464,76 @@
       return RESORTS.map((resort, i) => packHourlyResortItem(list[i], resort, nowMs));
     }
 
-    function timeAgo(ts) {
+    function formatClockTime(ts) {
       if (!ts) return "";
-      const m = Math.floor((Date.now() - ts) / 60000);
-      if (m < 1) return "Updated just now";
-      if (m < 60) return "Updated " + m + "m ago";
-      return "Updated " + Math.floor(m / 60) + "h ago";
+      return new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     }
-    function refreshBadge() {
-      const el = document.getElementById("updatedBadge");
-      if (el) el.textContent = timeAgo(state.lastUpdatedTs);
+
+    function updateStatusBar() {
+      const bar = document.querySelector(".status-bar");
+      const statusText = document.getElementById("statusText");
+      const badge = document.getElementById("updatedBadge");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const clock = formatClockTime(state.lastUpdatedTs);
+
+      if (refreshBtn) {
+        refreshBtn.disabled = state.isRefreshing;
+        refreshBtn.textContent = state.isRefreshing ? "Refreshing…" : "Refresh";
+      }
+      if (bar) {
+        bar.classList.toggle("error", state.dataSource === "error" || state.dataSource === "error-cache");
+        bar.classList.toggle("cached", state.dataSource === "cache");
+      }
+      if (state.isRefreshing) {
+        statusText.textContent = "Refreshing 14 resorts…";
+        badge.textContent = clock ? "Last fetch " + clock : "";
+        return;
+      }
+      if (state.dataSource === "live") {
+        statusText.textContent = "Open-Meteo · 5-model consensus + HRRR";
+        badge.textContent = clock ? "Fetched " + clock : "";
+      } else if (state.dataSource === "cache") {
+        statusText.textContent = "Cached from " + clock + " · switch models offline";
+        badge.textContent = "Cached";
+      } else if (state.dataSource === "error-cache") {
+        statusText.textContent = "Refresh failed — showing cached data from " + clock;
+        badge.textContent = "Cached (offline)";
+      } else if (state.dataSource === "error") {
+        statusText.textContent = "Forecast fetch failed — check connection and retry";
+        badge.textContent = "Error";
+      } else {
+        statusText.textContent = "Loading forecasts…";
+        badge.textContent = "";
+      }
     }
-    setInterval(refreshBadge, 30000);
 
     async function loadData(force) {
-      const statusText = document.getElementById("statusText");
       if (!force) {
         try {
           const parsed = JSON.parse(localStorage.getItem(CACHE_KEY));
           if (parsed && Array.isArray(parsed.book) && parsed.book.length === RESORTS.length) {
             state.book = parsed.book;
             state.lastUpdatedTs = parsed.ts;
+            state.dataSource = "cache";
+            updateStatusBar();
             render();
-            refreshBadge();
-            if (Date.now() - parsed.ts < 1800000) {
-              statusText.textContent = "Cached · switch models offline";
-              return;
-            }
+            if (Date.now() - parsed.ts < 1800000) return;
           }
         } catch (e) { /* ignore bad cache */ }
       }
-      statusText.textContent = "Updating 14 resorts…";
+      state.isRefreshing = true;
+      updateStatusBar();
       try {
         state.book = await fetchAllModels();
         state.lastUpdatedTs = Date.now();
+        state.dataSource = "live";
         localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: state.lastUpdatedTs, book: state.book }));
-        statusText.textContent = "Open-Meteo · 5-model consensus + HRRR";
-        refreshBadge();
-        render();
       } catch (e) {
-        statusText.textContent = state.book ? "Showing saved forecast" : "Couldn’t reach the forecast";
-        if (state.book) render();
+        state.dataSource = state.book ? "error-cache" : "error";
       }
+      state.isRefreshing = false;
+      updateStatusBar();
+      if (state.book) render();
     }
 
     const dayLabel = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
@@ -651,16 +685,16 @@
           const w = item.series.maxWind ? item.series.maxWind[i] : null;
           const g = item.series.maxGust ? item.series.maxGust[i] : null;
           const beyond = s == null;
-          const lowConf = i >= 10;
+          const lowConf = !beyond && i >= 10;
           const isMixOrRain = !beyond && (pt === "mix" || pt === "rain" || (r != null && r >= 0.05));
           const windCls = g != null && g >= WIND_HOLD_MPH ? " hold" : (g != null && g >= WIND_WARN_MPH ? " warn" : "");
-          return '<div class="day-cell' + (!beyond && s > 0 ? " snow-day" : "") + (isMixOrRain ? " mix-day" : "") + (lowConf ? " low-conf" : "") + '">'
+          return '<div class="day-cell' + (!beyond && s > 0 ? " snow-day" : "") + (isMixOrRain ? " mix-day" : "") + (lowConf ? " low-conf" : "") + (beyond ? " beyond-horizon" : "") + '">'
             + '<div class="day-name">' + dayLabel(dt) + '</div>'
-            + '<div class="day-snow' + (beyond || s === 0 ? " none" : "") + '">' + snowText(s) + '</div>'
+            + '<div class="day-snow' + (beyond || s === 0 ? " none" : "") + '">' + (beyond ? "Beyond" : snowText(s)) + '</div>'
             + (isMixOrRain && r >= 0.03 ? '<div class="day-rain">' + (pt === "mix" ? "Mix " : "💧") + r.toFixed(2).replace(/0$/, "") + '"</div>' : "")
-            + '<div class="day-temp">' + (hi == null || lo == null ? "—" : hi + "°/" + lo + "°") + '</div>'
-            + (fLo != null ? '<div class="day-temp">FL ' + fLo + '°</div>' : "")
-            + (g != null ? '<div class="day-wind' + windCls + '">' + (g >= WIND_HOLD_MPH ? "💨" : "") + (w ?? "—") + "/" + g + 'm</div>' : "")
+            + '<div class="day-temp">' + (beyond ? "horizon" : (hi == null || lo == null ? "—" : hi + "°/" + lo + "°")) + '</div>'
+            + (!beyond && fLo != null ? '<div class="day-temp">FL ' + fLo + '°</div>' : "")
+            + (!beyond && g != null ? '<div class="day-wind' + windCls + '">' + (g >= WIND_HOLD_MPH ? "💨" : "") + (w ?? "—") + "/" + g + 'm</div>' : "")
             + (lowConf ? '<div class="day-conf">Low conf</div>' : "") + "</div>";
         }).join("");
         let hourly = "";

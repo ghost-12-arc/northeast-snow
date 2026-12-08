@@ -24,7 +24,7 @@ export const REAL_MODELS = [
 ];
 
 export const MODELS = [
-  { id: "consensus", api: null, label: "Consensus", shortLabel: "Consensus", horizon: "16-day", days: 16 },
+  { id: "consensus", api: null, label: "Consensus", shortLabel: "Consensus", horizon: "15-day", days: 15 },
   ...REAL_MODELS,
 ];
 
@@ -173,18 +173,35 @@ export function getWeekendInfo(dates) {
   };
 }
 
+export function computeSubtotals(dates, snow) {
+  const arr = Array.isArray(snow) ? snow : [];
+  const weekendInfo = getWeekendInfo(dates || []);
+  const sumIndices = (indices) => {
+    let total = 0;
+    let any = false;
+    for (const i of indices) {
+      const v = finite(arr[i]);
+      if (v == null) continue;
+      any = true;
+      total += v;
+    }
+    return any ? round1(total) : null;
+  };
+  const range = (start, end) => {
+    const out = [];
+    for (let i = start; i < Math.min(end, arr.length); i++) out.push(i);
+    return out;
+  };
+  return {
+    snow48: sumIndices(range(0, 2)),
+    weekend: weekendInfo.indices.length ? sumIndices(weekendInfo.indices) : null,
+    snow7: sumIndices(range(0, 7)),
+    snow16: sumIndices(range(0, 16)),
+  };
+}
+
 export function weekendSnow(dates, snow) {
-  const { indices } = getWeekendInfo(dates);
-  if (!indices.length || !snow) return null;
-  let total = 0;
-  let any = false;
-  for (const i of indices) {
-    const v = finite(snow[i]);
-    if (v == null) continue;
-    any = true;
-    total += v;
-  }
-  return any ? round1(total) : null;
+  return computeSubtotals(dates, snow).weekend;
 }
 
 export function isPowderDay(series, threshold = 6) {
@@ -276,6 +293,12 @@ export function computeConsensusSeries(pack, modelIds = REAL_MODEL_IDS) {
   const max = [];
 
   for (let i = 0; i < len; i++) {
+    // Option A: collect models covering day i; exclude gfs_seamless when <3 models cover day i
+    let coveringIds = modelIds.filter((id) => finite(pack[id]?.snow?.[i]) != null);
+    if (coveringIds.length < 3 && coveringIds.includes("gfs_seamless")) {
+      coveringIds = coveringIds.filter((id) => id !== "gfs_seamless");
+    }
+
     const daySnow = [];
     const dayRain = [];
     const dayMax = [];
@@ -284,7 +307,7 @@ export function computeConsensusSeries(pack, modelIds = REAL_MODEL_IDS) {
     const dayFMin = [];
     const dayWind = [];
     const dayGust = [];
-    for (const id of modelIds) {
+    for (const id of coveringIds) {
       const s = pack[id];
       if (!s) continue;
       const sv = finite(s.snow?.[i]);
@@ -346,18 +369,18 @@ export function metrics(series) {
   const snow = series.snow || [];
   const rain = series.rain || [];
   const gusts = series.maxGust || [];
-  const snow16 = sumSnow(snow, 16);
+  const sub = computeSubtotals(dates, snow);
   const lateSnow = snow.length > 10 ? sumSnow(snow.slice(10), 6) : null;
-  const lateShare = snow16 && snow16 > 0 && lateSnow != null ? lateSnow / snow16 : 0;
+  const lateShare = sub.snow16 && sub.snow16 > 0 && lateSnow != null ? lateSnow / sub.snow16 : 0;
   const rain7Vals = rain.slice(0, 7).map(finite).filter((v) => v != null);
   const rain7 = rain7Vals.length ? round2(rain7Vals.reduce((a, b) => a + b, 0)) : 0;
   const gust3Vals = gusts.slice(0, 3).map(finite).filter((v) => v != null);
   const maxGust3 = gust3Vals.length ? Math.max(...gust3Vals) : 0;
   return {
-    snow48: sumSnow(snow, 2),
-    snow7: sumSnow(snow, 7),
-    snow16,
-    weekend: weekendSnow(dates, snow),
+    snow48: sub.snow48,
+    snow7: sub.snow7,
+    snow16: sub.snow16,
+    weekend: sub.weekend,
     lateSnow,
     lateShare,
     rain7,
