@@ -31,7 +31,7 @@ import {
   formatElev,
   formatBestDayLabel,
   WIND_HOLD_MPH,
-} from "./forecast.js";
+} from "./forecast-math.js";
 
 function makeDates(n = 16) {
   const out = [];
