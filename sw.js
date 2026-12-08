@@ -1,4 +1,4 @@
-const CACHE_NAME = "ne-snow-v9";
+const CACHE_NAME = "ne-snow-v10";
 const ASSETS = ["./index.html", "./forecast.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {

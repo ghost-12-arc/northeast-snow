@@ -778,3 +778,71 @@ export function parseQueryState(search) {
   }
   return out;
 }
+
+export function getSeasonDateRange(nowMs = Date.now()) {
+  const todayStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(nowMs));
+  const [yearStr, monthStr] = todayStr.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const seasonYear = month >= 11 ? year : year - 1;
+  const startDate = `${seasonYear}-11-01`;
+
+  // Yesterday in America/New_York
+  const yesterday = new Date(todayStr + "T12:00:00");
+  yesterday.setDate(yesterday.getDate() - 1);
+  const endDate = yesterday.toISOString().slice(0, 10);
+  return {
+    startDate,
+    endDate: endDate < startDate ? startDate : endDate,
+  };
+}
+
+export function packArchiveDaily(daily) {
+  const times = (daily && daily.time) || [];
+  const snowArr = (daily && daily.snowfall_sum) || [];
+  const rainArr = (daily && daily.rain_sum) || [];
+  const tMaxArr = (daily && daily.temperature_2m_max) || [];
+  const tMinArr = (daily && daily.temperature_2m_min) || [];
+
+  const rows = [];
+  for (let i = 0; i < times.length; i++) {
+    const s = finite(snowArr[i]);
+    const r = finite(rainArr[i]);
+    const hi = finite(tMaxArr[i]);
+    const lo = finite(tMinArr[i]);
+    if (s == null && hi == null && lo == null) continue;
+    rows.push({
+      date: times[i],
+      snow: s == null ? 0 : round1(s),
+      rain: r == null ? 0 : round2(r),
+      tMax: hi == null ? null : Math.round(hi),
+      tMin: lo == null ? null : Math.round(lo),
+    });
+  }
+
+  const last24h = rows.length ? rows[rows.length - 1].snow : 0;
+  const last7Days = rows.slice(-7);
+  const last7d = round1(last7Days.reduce((acc, d) => acc + d.snow, 0));
+  const seasonTotal = round1(rows.reduce((acc, d) => acc + d.snow, 0));
+  const last30Days = rows.slice(-30).map((d) => ({ date: d.date, snow: d.snow, rain: d.rain }));
+
+  return {
+    last24h,
+    last7d,
+    seasonTotal,
+    last7Days,
+    last30Days,
+  };
+}
+
+export function packArchiveResortItem(summitItem, baseItem) {
+  return {
+    summit: packArchiveDaily(summitItem && summitItem.daily),
+    base: packArchiveDaily(baseItem && baseItem.daily),
+  };
+}

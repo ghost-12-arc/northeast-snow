@@ -20,6 +20,9 @@ import {
   packHourlyResortItem,
   getHourlyRowsForView,
   computeSubtotals,
+  getSeasonDateRange,
+  packArchiveDaily,
+  packArchiveResortItem,
   WIND_HOLD_MPH,
 } from "./forecast.js";
 
@@ -300,4 +303,39 @@ test("packHourlyResortItem includes HRRR in days 0-1, aggregates summit/mid/base
   assert.equal(hRows.length, 48);
   assert.equal(hRows[2].snow, 5.0);
   assert.equal(hRows[2].gust, 45);
+});
+
+test("getSeasonDateRange picks Nov 1 of current ski season through yesterday", () => {
+  const dec = getSeasonDateRange(new Date("2026-12-08T16:00:00-05:00").getTime());
+  assert.equal(dec.startDate, "2026-11-01");
+  assert.equal(dec.endDate, "2026-12-07");
+
+  const feb = getSeasonDateRange(new Date("2027-02-15T10:00:00-05:00").getTime());
+  assert.equal(feb.startDate, "2026-11-01");
+  assert.equal(feb.endDate, "2027-02-14");
+});
+
+test("packArchiveDaily derives 24h, 7d, season, 7-day table, and 30-day chart consistently", () => {
+  const time = [];
+  const snowfall_sum = [];
+  const rain_sum = [];
+  const temperature_2m_max = [];
+  const temperature_2m_min = [];
+  const start = new Date("2026-11-01T12:00:00");
+  for (let i = 0; i < 37; i++) {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    time.push(d.toISOString().slice(0, 10));
+    snowfall_sum.push(i === 36 ? 1.44 : (i >= 30 ? 0.5 : 0.1));
+    rain_sum.push(i === 35 ? 0.25 : 0);
+    temperature_2m_max.push(32);
+    temperature_2m_min.push(20);
+  }
+  const packed = packArchiveDaily({ time, snowfall_sum, rain_sum, temperature_2m_max, temperature_2m_min });
+  assert.equal(packed.last24h, 1.4);
+  assert.equal(packed.last7Days.length, 7);
+  assert.equal(packed.last30Days.length, 30);
+  const manual7 = Math.round(packed.last7Days.reduce((a, r) => a + r.snow, 0) * 10) / 10;
+  assert.equal(packed.last7d, manual7);
+  assert.equal(packed.seasonTotal, Math.round((30 * 0.1 + 6 * 0.5 + 1.4) * 10) / 10);
 });
