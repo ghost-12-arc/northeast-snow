@@ -1,5 +1,5 @@
-const CACHE_NAME = "ne-snow-v5";
-const ASSETS = ["./index.html", "./manifest.json"];
+const CACHE_NAME = "ne-snow-v6";
+const ASSETS = ["./index.html", "./forecast.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
