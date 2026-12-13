@@ -1,737 +1,460 @@
-import {
-  RESORTS,
-  REAL_MODELS,
-  MODELS,
-  WIND_HOLD_MPH,
-  WIND_WARN_MPH,
-  ftToMeters,
-  snowText,
-  modelById,
-  seriesOf,
-  metrics,
-  getWeekendInfo,
-  sortGlobalResorts,
-  buildHeroCards,
-  formatRangeOrComparison,
-  packHourlyResortItem,
-  getHourlyRowsForView,
-  getSeasonDateRange,
-  packArchiveResortItem,
-  snowToneClass,
-  formatSnow,
-  formatRain,
-  formatTemp,
-  formatWind,
-  windUnitLabel,
-  formatElev,
-  formatBestDayLabel,
-  stateToQueryString,
-  parseQueryState,
-} from "./forecast-math.js";
+import { ELEVATIONS, HOUR, MODELS, WIND_HOLD_MPH, WINDOWS } from "./forecast.js";
+import { formatElev, formatRain, formatSnow, formatTemp, formatWind, windUnitLabel } from "./forecast-math.js";
+import { RESORTS } from "./resorts.js";
 
-const CACHE_KEY = "ne_snow_forecast_cache_v8";
-const ARCHIVE_CACHE_KEY = "ne_snow_archive_cache_v1";
-const ARCHIVE_TTL_MS = 12 * 3600 * 1000;
-const FAV_KEY = "ne_snow_favorites_v1";
-const UNITS_KEY = "ne_snow_units_v1";
-const THEME_KEY = "ne_snow_theme_v1";
-const INSTALL_DISMISSED_KEY = "ne_snow_install_dismissed_v1";
-const btnSummit = document.getElementById("btnSummit");
-const btnBase = document.getElementById("btnBase");
-const searchInput = document.getElementById("searchInput");
-const themeBtn = document.getElementById("themeBtn");
-const unitsBtn = document.getElementById("unitsBtn");
+const get = (id) => document.getElementById(id);
+const nameLookup = new Set(RESORTS.map(({ name }) => name));
+const regionNames = { VT: "Vermont", NH: "New Hampshire", ME: "Maine" };
+const timezone = "America/New_York";
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", day: "numeric" });
+const hour = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric" });
+const forecastKey = "ne_snow_forecast_v9";
+const archiveKey = "ne_snow_archive_v2";
+const forecastMaxAge = 6 * 60 * 60_000;
+const favoritesKey = "ne_snow_favorites_v1";
+const unitsKey = "ne_snow_units_v1";
+const themeKey = "ne_snow_theme_v1";
+const search = new URLSearchParams(location.search);
 
-let savedFavs = [];
-try { savedFavs = (JSON.parse(localStorage.getItem(FAV_KEY)) || []).filter((name) => RESORTS.some((r) => r.name === name)); } catch (e) { savedFavs = []; }
-let savedUnits = "in";
-try { const u = localStorage.getItem(UNITS_KEY); if (u === "metric" || u === "in") savedUnits = u; } catch (e) {}
-let savedTheme = "dark";
-try { const th = localStorage.getItem(THEME_KEY); if (th === "light" || th === "dark") savedTheme = th; } catch (e) {}
-const urlInit = parseQueryState(window.location.search);
+function read(key, fallback = null) {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function save(key, data) {
+  try { localStorage.setItem(key, JSON.stringify(data)); } catch { /* Storage is optional. */ }
+}
+
+function preference(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw?.replaceAll('"', "");
+  } catch {
+    return null;
+  }
+}
+
+function resortNames(value) {
+  return [...new Set(String(value ?? "").split(",").filter((name) => nameLookup.has(name)))];
+}
+
+const legacyWindows = { snow48: 48, snow7: 120, snow16: 240, weekend: 72 };
+const requestedHours = Number(search.get("hours")) || legacyWindows[search.get("sort")];
 const state = {
-  elevMode: urlInit.elevMode || "summit",
-  model: urlInit.model || "consensus",
-  stateFilter: urlInit.stateFilter || "ALL",
-  sortBy: urlInit.sortBy || "snow48",
-  stormOnly: !!urlInit.stormOnly,
-  searchQuery: urlInit.searchQuery || "",
-  units: savedUnits,
-  theme: savedTheme,
-  favorites: new Set(savedFavs),
-  openResorts: new Set(urlInit.openResorts || []),
-  compare: urlInit.compare || [],
+  hours: WINDOWS.some(({ hours }) => hours === requestedHours) ? requestedHours : 48,
+  level: ELEVATIONS.includes(search.get("elev")) ? search.get("elev") : "summit",
+  region: ["VT", "NH", "ME", "FAV"].includes(search.get("state")) ? search.get("state") : "ALL",
+  query: search.get("q") ?? "",
+  open: new Set(resortNames(search.get("open"))),
+  compare: resortNames(search.get("compare")).slice(0, 3),
+  favorites: new Set(resortNames(read(favoritesKey))),
+  units: preference(unitsKey) === "metric" ? "metric" : "in",
+  theme: preference(themeKey) === "light" ? "light" : "dark",
   book: null,
   archive: null,
-  lastUpdatedTs: null,
-  dataSource: "loading",
-  isRefreshing: false
+  historyOpen: new Set(),
+  source: "loading",
 };
 
-function applyTheme() {
-  document.documentElement.dataset.theme = state.theme;
-  themeBtn.textContent = state.theme === "light" ? "Dark" : "Light";
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", state.theme === "light" ? "#f1f5f9" : "#090d16");
-}
-function applyUnits() {
-  unitsBtn.textContent = state.units === "metric" ? "in / °F" : "cm / °C";
-  const stormBtn = document.getElementById("stormFilterBtn");
-  if (stormBtn) {
-    stormBtn.textContent = state.units === "metric" ? "15+ cm powder day (7d)" : '6"+ powder day (7d)';
-  }
-}
-applyTheme();
-applyUnits();
+const snow = (n) => formatSnow(n, state.units);
+const rain = (n) => formatRain(n, state.units);
+const temp = (n) => formatTemp(n, state.units);
+const elev = (n) => formatElev(n, state.units);
+const wind = (n) => n == null ? "—" : formatWind(n, state.units) + " " + windUnitLabel(state.units);
 
 function syncUrl() {
-  const qs = stateToQueryString(state);
-  const next = qs ? window.location.pathname + "?" + qs : window.location.pathname;
-  window.history.replaceState(null, "", next);
+  const params = new URLSearchParams();
+  if (state.hours !== 48) params.set("hours", String(state.hours));
+  if (state.level !== "summit") params.set("elev", state.level);
+  if (state.region !== "ALL") params.set("state", state.region);
+  if (state.query.trim()) params.set("q", state.query.trim());
+  if (state.open.size) params.set("open", [...state.open].join(","));
+  if (state.compare.length) params.set("compare", state.compare.join(","));
+  history.replaceState(null, "", params.size ? "?" + params + location.hash : location.pathname + location.hash);
 }
 
-function syncControlsFromState() {
-  btnSummit.classList.toggle("active", state.elevMode === "summit");
-  btnBase.classList.toggle("active", state.elevMode === "base");
-  const stormBtn = document.getElementById("stormFilterBtn");
-  stormBtn.classList.toggle("active", state.stormOnly);
-  stormBtn.setAttribute("aria-pressed", state.stormOnly ? "true" : "false");
-  searchInput.value = state.searchQuery;
-  document.querySelectorAll("#modelPills .chip").forEach((c) => c.classList.toggle("active", c.dataset.model === state.model));
-  document.querySelectorAll("#sortPills .chip").forEach((c) => c.classList.toggle("active", c.dataset.sort === state.sortBy));
-  document.querySelectorAll("#stateFilters .chip").forEach((c) => c.classList.toggle("active", c.dataset.state === state.stateFilter));
+function applyPreferences() {
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelector('meta[name="theme-color"]').content = state.theme === "dark" ? "#0a111c" : "#e9f1f7";
+  get("theme").textContent = state.theme === "dark" ? "☀" : "☾";
+  get("units").textContent = state.units === "metric" ? "°C / cm" : "°F / in";
 }
-syncControlsFromState();
 
-async function fetchWithRetry(url) {
-  let last = "network";
-  for (let i = 0; i < 3; i++) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return await res.json();
-      last = String(res.status);
-      if (res.status !== 429 && res.status < 500) break;
-    } catch (e) {
-      last = "network";
-    }
-    await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+function updateControls() {
+  get("windows").querySelectorAll("button").forEach((btn) => btn.setAttribute("aria-pressed", String(Number(btn.dataset.hours) === state.hours)));
+  get("levels").querySelectorAll("button").forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.level === state.level)));
+  get("summary").textContent = RESORTS.length + " resorts · " + (state.level === "summit" ? "Summit" : "Base") + " snowfall";
+}
+
+function agreement(report) {
+  return '<span class="agreement ' + report.agreement.toLowerCase() + '"><span class="dot"></span>' + report.agreement + '</span>';
+}
+
+function snowQuality(slr) {
+  if (slr == null) return "";
+  if (slr >= 15) return "Light powder";
+  return slr >= 10 ? "Packed powder" : "Wet / heavy";
+}
+
+function riskTags(summit, base, selected) {
+  const labels = [];
+  if (summit.gust >= WIND_HOLD_MPH) labels.push('<span class="tag warm">Wind-hold risk · ' + wind(summit.gust) + '</span>');
+  if (base.rain >= 0.1 && summit.snow >= 0.5 && base.rain >= 2 * (summit.rain ?? 0)) {
+    labels.push('<span class="tag mix">Rain at base</span>');
+  } else if (selected.rain >= 0.1) {
+    labels.push('<span class="tag mix">' + (selected.snow >= 0.2 ? "Rain / snow mix" : "Rain risk") + '</span>');
   }
-  throw new Error("Forecast request failed (" + last + ")");
+  if (selected.iceChance >= 35) labels.push('<span class="tag warm">Icing signal</span>');
+  if (selected.slr != null) labels.push('<span class="tag snow">' + snowQuality(selected.slr) + '</span>');
+  return labels.join("");
 }
 
-async function fetchAllModels() {
-  const lats = RESORTS.map((r) => r.lat);
-  const lons = RESORTS.map((r) => r.lon);
-  const elevs = RESORTS.map((r) => ftToMeters(r.summit));
-  const models = REAL_MODELS.map((m) => m.api).join(",");
-  const url = "https://api.open-meteo.com/v1/forecast"
-    + "?latitude=" + lats.join(",")
-    + "&longitude=" + lons.join(",")
-    + "&elevation=" + elevs.join(",")
-    + "&hourly=precipitation,temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,freezing_level_height"
-    + "&models=" + models
-    + "&temperature_unit=fahrenheit&precipitation_unit=inch&wind_speed_unit=mph"
-    + "&timezone=America%2FNew_York&forecast_days=16";
-  const data = await fetchWithRetry(url);
-  const list = Array.isArray(data) ? data : [data];
-  if (list.length !== RESORTS.length) throw new Error("Forecast response did not match the resort list");
-  const nowMs = Date.now();
-  return RESORTS.map((resort, i) => packHourlyResortItem(list[i], resort, nowMs));
+function reportTotal(report) {
+  if (report.snow == null) return "—";
+  return snow(report.snow) + (report.coverage < state.hours ? " *" : "");
 }
 
-function formatClockTime(ts) {
-  if (!ts) return "";
-  return new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-}
-
-async function fetchArchiveAll() {
-  const { startDate, endDate } = getSeasonDateRange();
-  const lats = [];
-  const lons = [];
-  const elevs = [];
-  RESORTS.forEach((r) => {
-    lats.push(r.lat, r.lat);
-    lons.push(r.lon, r.lon);
-    elevs.push(ftToMeters(r.summit), ftToMeters(r.base));
-  });
-  const url = "https://archive-api.open-meteo.com/v1/archive"
-    + "?latitude=" + lats.join(",")
-    + "&longitude=" + lons.join(",")
-    + "&elevation=" + elevs.join(",")
-    + "&start_date=" + startDate
-    + "&end_date=" + endDate
-    + "&daily=snowfall_sum,rain_sum,temperature_2m_max,temperature_2m_min"
-    + "&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=America%2FNew_York";
-  const data = await fetchWithRetry(url);
-  const list = Array.isArray(data) ? data : [data];
-  if (list.length !== RESORTS.length * 2) throw new Error("Archive response did not match resort count");
-  return {
-    startDate,
-    endDate,
-    resorts: RESORTS.map((_, i) => packArchiveResortItem(list[i * 2], list[i * 2 + 1])),
-  };
-}
-
-async function loadArchive(force) {
-  const { endDate } = getSeasonDateRange();
-  if (!force) {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(ARCHIVE_CACHE_KEY));
-      if (parsed && parsed.data && Array.isArray(parsed.data.resorts) && parsed.data.resorts.length === RESORTS.length) {
-        state.archive = parsed.data;
-        if (state.book) render();
-        if (Date.now() - parsed.ts < ARCHIVE_TTL_MS && parsed.data.endDate === endDate) return;
-      }
-    } catch (e) { /* ignore bad cache */ }
-  }
-  try {
-    const fetched = await fetchArchiveAll();
-    state.archive = fetched;
-    localStorage.setItem(ARCHIVE_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: fetched }));
-    if (state.book) render();
-  } catch (e) { /* keep cached archive or leave null */ }
-}
-
-function updateStatusBar() {
-  const bar = document.querySelector(".status-bar");
-  const statusText = document.getElementById("statusText");
-  const badge = document.getElementById("updatedBadge");
-  const refreshBtn = document.getElementById("refreshBtn");
-  const clock = formatClockTime(state.lastUpdatedTs);
-
-  if (refreshBtn) {
-    refreshBtn.disabled = state.isRefreshing;
-    refreshBtn.textContent = state.isRefreshing ? "Refreshing…" : "Refresh";
-  }
-  if (bar) {
-    bar.classList.toggle("error", state.dataSource === "error" || state.dataSource === "error-cache");
-    bar.classList.toggle("cached", state.dataSource === "cache");
-  }
-  if (state.isRefreshing) {
-    statusText.textContent = "Refreshing 14 resorts…";
-    badge.textContent = clock ? "Last fetch " + clock : "";
+function renderHero(rows) {
+  const leading = rows.find(({ report }) => report.coverage === state.hours && report.snow >= 0.1);
+  const label = '<p class="eyebrow">Best powder bet</p>';
+  if (!leading) {
+    get("best").innerHTML = label + '<h2>' + (rows.some(({ report }) => report.coverage === state.hours) ? 'No fresh snow signal' : 'No complete forecast') + '</h2>';
     return;
   }
-  if (state.dataSource === "live") {
-    statusText.textContent = "Open-Meteo · 5-model consensus + HRRR";
-    badge.textContent = clock ? "Fetched " + clock : "";
-  } else if (state.dataSource === "cache") {
-    statusText.textContent = "Cached from " + clock + " · switch models offline";
-    badge.textContent = "Cached";
-  } else if (state.dataSource === "error-cache") {
-    statusText.textContent = "Refresh failed — showing cached data from " + clock;
-    badge.textContent = "Cached (offline)";
-  } else if (state.dataSource === "error") {
-    statusText.textContent = "Forecast fetch failed — check connection and retry";
-    badge.textContent = "Error";
-  } else {
-    statusText.textContent = "Loading forecasts…";
-    badge.textContent = "";
-  }
+  const { resort, report } = leading;
+  const summit = leading.data.summit.windows[state.hours];
+  const showWind = summit.gust >= WIND_HOLD_MPH;
+  get("best").innerHTML = label + '<div class="pick-main"><div><h2>' + resort.name
+    + '</h2><p>' + regionNames[resort.state] + ' · ' + agreement(report) + ' agreement</p></div>'
+    + '<strong>' + snow(report.snow) + '</strong></div>'
+    + '<button class="pick-link" type="button" data-jump="' + resort.name + '">View forecast <span aria-hidden="true">↗</span></button>'
+    + (showWind ? '<span class="pick-risk">Summit wind risk</span>' : '');
 }
 
-async function loadData(force) {
-  if (!force) {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(CACHE_KEY));
-      if (parsed && Array.isArray(parsed.book) && parsed.book.length === RESORTS.length) {
-        state.book = parsed.book;
-        state.lastUpdatedTs = parsed.ts;
-        state.dataSource = "cache";
-        updateStatusBar();
-        render();
-        if (Date.now() - parsed.ts < 1800000) return;
-      }
-    } catch (e) { /* ignore bad cache */ }
-  }
-  state.isRefreshing = true;
-  updateStatusBar();
-  try {
-    state.book = await fetchAllModels();
-    state.lastUpdatedTs = Date.now();
-    state.dataSource = "live";
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: state.lastUpdatedTs, book: state.book }));
-  } catch (e) {
-    state.dataSource = state.book ? "error-cache" : "error";
-  }
-  state.isRefreshing = false;
-  updateStatusBar();
-  if (state.book) render();
-}
-
-const dayLabel = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
-const monthDayLabel = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-const hourLabel = (iso) => {
-  const d = new Date(iso);
-  return d.toLocaleTimeString("en-US", { hour: "numeric" });
-};
-
-function focusResort(name) {
-  if (!name) return;
-  state.openResorts.add(name);
-  syncUrl();
-  render();
-  const card = document.querySelector('.card[data-name="' + CSS.escape(name) + '"]');
-  if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function renderCompare(allRows, weekendInfo) {
-  const panel = document.getElementById("comparePanel");
-  const selected = state.compare.map((name) => allRows.find((r) => r.name === name)).filter(Boolean);
-  if (!selected.length) {
-    panel.hidden = true;
-    panel.innerHTML = "";
+function renderOutlook(rows) {
+  const leader = rows[0];
+  const blocks = leader?.data[state.level].outlook.slice(10) ?? [];
+  const head = '<h2>Extended outlook</h2><p class="muted">Lower confidence · Days 11–16</p>';
+  if (!blocks.length) {
+    get("outlook").innerHTML = head + '<p class="muted">No extended forecast available.</p>';
     return;
   }
-  panel.hidden = false;
-  if (selected.length === 1) {
-    panel.innerHTML = '<div class="compare-head"><h2>Compare Resorts (1/3)</h2><button class="btn-ghost" type="button" id="clearCompareBtn">Clear</button></div>'
-      + '<p class="empty" style="margin:0;">Selected <strong>' + selected[0].name + '</strong> — tap "+ Compare" on 1 or 2 more resorts to compare side by side.</p>';
-    document.getElementById("clearCompareBtn").onclick = () => { state.compare = []; syncUrl(); render(); };
-    return;
-  }
-  const wkCol = weekendInfo.shortRange ? "Wknd (" + weekendInfo.shortRange + ")" : "Weekend";
-  const cols = selected.map((r) => "<th>" + r.name + ' <button type="button" class="compare-btn" data-remove-compare="' + r.name + '">×</button></th>').join("");
-  const row = (label, fn) => "<tr><th>" + label + "</th>" + selected.map((r) => "<td>" + fn(r) + "</td>").join("") + "</tr>";
-  panel.innerHTML = '<div class="compare-head"><h2>Side-by-Side Compare (' + selected.length + ')</h2><button class="btn-ghost" type="button" id="clearCompareBtn">Clear</button></div>'
-    + '<div class="compare-scroll"><table class="compare-table"><thead><tr><th>Metric</th>' + cols + "</tr></thead><tbody>"
-    + row("Elevation", (r) => formatElev(r.summit, state.units) + " / " + formatElev(r.base, state.units))
-    + row("Next 48h", (r) => '<strong class="' + snowToneClass(r.m.snow48) + '">' + formatSnow(r.m.snow48, state.units) + "</strong>")
-    + row(wkCol, (r) => '<strong class="' + snowToneClass(r.m.weekend) + '">' + formatSnow(r.m.weekend, state.units) + "</strong>")
-    + row("7-day", (r) => '<strong class="' + snowToneClass(r.m.snow7) + '">' + formatSnow(r.m.snow7, state.units) + "</strong>")
-    + row("16-day", (r) => '<strong class="' + snowToneClass(r.m.snow16) + '">' + formatSnow(r.m.snow16, state.units) + "</strong>")
-    + row("Best day (7d)", (r) => formatBestDayLabel(r.m.bestDay, state.units))
-    + row("Model spread", (r) => formatRangeOrComparison(r.pack, state.model, state.units).text || "—")
-    + "</tbody></table></div>";
-  document.getElementById("clearCompareBtn").onclick = () => { state.compare = []; syncUrl(); render(); };
-  panel.querySelectorAll("[data-remove-compare]").forEach((btn) => {
-    btn.onclick = () => {
-      state.compare = state.compare.filter((n) => n !== btn.dataset.removeCompare);
-      syncUrl();
-      render();
-    };
-  });
+  get("outlook").innerHTML = head + '<p class="outlook-name">' + leader.resort.name + ' · ' + state.level + '</p>'
+    + '<ul class="outlook-list">' + blocks.map((block, idx) => '<li><span>'
+      + day.format((state.book.start + (idx + 10) * 24 * HOUR) * 1000)
+      + '</span><strong>' + snow(block.snow) + (block.snow != null && block.hours < 24 ? ' <small>partial</small>' : '') + '</strong></li>').join("") + '</ul>';
+}
+
+function modelChart(report) {
+  const maximum = Math.max(0.1, ...report.totals.map(({ snow }) => snow ?? 0));
+  return '<section class="detail-section"><h4>Model snowfall totals</h4><ul class="model-bars">'
+    + MODELS.map((model, i) => {
+      const total = report.totals[i];
+      const partial = total.hours > 0 && total.hours < state.hours;
+      return '<li><span>' + model.name + '<small>' + model.resolution + '</small></span>'
+        + '<span class="model-track" aria-hidden="true"><i class="' + (partial ? "partial" : "") + '" style="--value:'
+        + ((total.snow ?? 0) / maximum * 100) + '%"></i></span>'
+        + '<span><strong>' + snow(total.snow) + '</strong>' + (partial ? '<small>' + total.hours + '/' + state.hours + 'h</small>' : '') + '</span></li>';
+    }).join("") + '</ul>'
+    + (report.spread ? '<p class="muted">Full-window spread ' + report.spread.map(snow).join('–') + ' · ' + report.models + ' models</p>'
+      : '<p class="muted">Too few models cover the full window to calculate a spread.</p>')
+    + '</section>';
+}
+
+function freezingChart(resort, timeline) {
+  const wet = timeline.find((row) => row?.[5] != null && (row[0] > 0 || row[1] > 0));
+  const point = wet ?? timeline.find((row) => row?.[5] != null);
+  if (!point) return '<section class="detail-section"><h4>Rain–snow line</h4><p class="muted">Vertical profile unavailable.</p></section>';
+  const index = timeline.indexOf(point);
+  const [, , , , freezing, snowline] = point;
+  const scaleMin = Math.min(0, snowline);
+  const max = Math.max(resort.summit, freezing ?? 0, snowline) + 400;
+  const position = (value) => (value - scaleMin) / (max - scaleMin) * 100;
+  const markers = [
+    ['Base', resort.base, ''], ['Summit', resort.summit, ''],
+    ['Snow line', snowline, 'snow-marker'], ['Freezing level', freezing, 'freeze-marker'],
+  ].filter(([, value]) => value != null);
+  return '<section class="detail-section"><h4>Rain–snow line</h4><p class="muted">'
+    + (wet ? "First precipitation signal" : "First available profile") + " · "
+    + hour.format((state.book.start + index * HOUR) * 1000) + ' ET</p><ul class="elev-profile" aria-label="Elevations above sea level">'
+    + markers.map(([label, value, cls]) => '<li><span>' + label + '</span><span class="profile-track"><i class="'
+      + cls + '" style="--position:' + position(value) + '%"></i></span><strong>' + elev(value) + '</strong></li>').join("")
+    + '</ul></section>';
+}
+
+function hourlyTimeline(timeline) {
+  const limit = state.hours === 24 ? 24 : 48;
+  const rows = timeline.slice(0, limit);
+  const maxSnow = Math.max(0.1, ...rows.map((row) => row?.[0] ?? 0));
+  const cells = rows.map((row, i) => {
+    const time = (state.book.start + i * HOUR) * 1000;
+    const [depth, liquid, degrees, gust] = row ?? [];
+    const wet = liquid >= 0.01;
+    const snowy = depth >= 0.01;
+    const type = !row ? "No data" : snowy && wet ? "Mix" : snowy ? "Snow" : wet ? "Rain" : "Dry";
+    const label = hour.format(time);
+    return '<li class="' + (wet ? "wet" : snowy ? "snowy" : "") + '">'
+      + '<span>' + (i === 0 || label === "12 AM" ? day.format(time) + ' · ' : '') + label + '</span>'
+      + '<span class="hour-track" aria-hidden="true"><i style="--value:' + (depth ?? 0) / maxSnow * 100 + '%"></i></span>'
+      + '<strong>' + (snowy ? snow(depth) : wet ? rain(liquid) : type) + '</strong>'
+      + (snowy && wet ? '<small>Mix · ' + rain(liquid) + '</small>' : '')
+      + '<small>' + temp(degrees) + ' · ' + wind(gust) + '</small></li>';
+  }).join("");
+  return '<section class="detail-section hour-section"><h4>Next ' + limit + ' hours</h4>'
+    + '<p class="muted">Eastern time · Snow or rain, temperature and gusts</p>'
+    + '<ul class="hourly" tabindex="0" aria-label="Hourly forecast, scroll for more hours">' + cells + '</ul></section>';
+}
+
+function historySection(resort) {
+  const isOpen = state.historyOpen.has(resort.name);
+  const record = state.archive?.resorts.find(({ name }) => name === resort.name)?.[state.level];
+  const body = !isOpen ? '' : record?.last7Days.length ? '<div class="history-totals">'
+    + '<p>Latest modeled day <strong>' + snow(record.last24h) + '</strong></p>'
+    + '<p>Last 7 modeled days <strong>' + snow(record.last7d) + '</strong></p>'
+    + '<p>Since Nov 1 <strong>' + snow(record.seasonTotal) + '</strong></p></div>'
+    + '<p class="muted">Open-Meteo reanalysis through ' + record.last7Days.at(-1).date + '.</p>'
+    : '<p class="muted">' + (state.archive ? 'Modeled snowfall history is unavailable.' : 'Loading modeled snowfall…') + '</p>';
+  return '<section class="detail-section history-section"><button type="button" class="quiet" data-history="' + resort.name
+    + '" aria-expanded="' + isOpen + '">' + (isOpen ? 'Hide' : 'Show') + ' modeled snowfall history</button>' + body + '</section>';
+}
+
+function renderDetails(row) {
+  const { resort, data, report } = row;
+  const levels = get("levels").innerHTML;
+  const chances = [ ["Snow", report.snowChance], ["Rain", report.rainChance], ["Ice type", report.iceChance] ].filter(([, chance]) => chance != null);
+  return '<div class="detail-header"><h3>' + resort.name + ' forecast</h3><div class="segmented" role="group" aria-label="Resort forecast elevation">'
+    + levels + '</div></div><div class="point-values">'
+    + ELEVATIONS.map((level) => '<div><span>' + level + ' · ' + elev(resort[level]) + '</span><strong>' + reportTotal(data[level].windows[state.hours]) + '</strong></div>').join("")
+    + '<div><span>Fresh snow ratio</span><strong>' + (report.slr == null ? '—' : report.slr + ':1') + '</strong></div>'
+    + '<div><span>Peak summit gust</span><strong>' + wind(data.summit.windows[state.hours].gust) + '</strong></div></div>'
+    + (chances.length ? '<p class="probabilities">Peak hourly NBM probabilities · ' + chances.map(([name, chance]) => name + ' ' + chance + '%').join(' · ') + '</p>' : '')
+    + '<div class="detail-grid">' + modelChart(report) + freezingChart(resort, data[state.level].timeline) + '</div>'
+    + hourlyTimeline(data[state.level].timeline) + historySection(resort);
+}
+
+function renderResort(row, index) {
+  const { resort, data, report } = row;
+  const { name } = resort;
+  const open = state.open.has(name);
+  const id = 'details-' + row.index;
+  const fav = state.favorites.has(name);
+  const compare = state.compare.includes(name);
+  const tags = riskTags(data.summit.windows[state.hours], data.base.windows[state.hours], report);
+  return '<article id="resort-' + row.index + '" class="resort-card ' + (open ? 'open' : '') + '"><div class="resort-row">'
+    + '<div class="mountain"><span class="rank">' + (index + 1) + '</span><div><h3><button type="button" class="resort-name" data-open="' + name
+    + '" aria-controls="' + id + '" aria-expanded="' + open + '">' + name + '<span aria-hidden="true">⌄</span></button></h3><p>'
+    + regionNames[resort.state] + ' · ' + elev(resort[state.level]) + '</p></div></div>'
+    + '<div class="resort-agreement">' + agreement(report)
+    + (report.spread ? '<small>' + report.spread.map(snow).join('–') + '</small>' : '') + '</div>'
+    + '<div class="resort-total"><strong>' + reportTotal(report) + '</strong><small>' + (report.coverage && report.coverage < state.hours ? report.coverage + 'h available' : '') + '</small></div></div>'
+    + '<div class="resort-tools"><div class="tags">' + tags + '</div><div class="row-actions">'
+    + '<button class="action" type="button" data-fav="' + name + '" aria-pressed="' + fav + '" aria-label="Favorite ' + name + '" title="Favorite">' + (fav ? '★' : '☆') + '</button>'
+    + '<button class="action" type="button" data-compare="' + name + '" aria-pressed="' + compare + '" aria-label="Compare ' + name + '"' + (!compare && state.compare.length >= 3 ? ' disabled' : '') + '>' + (compare ? '✓ Compare' : '+ Compare') + '</button></div></div>'
+    + '<div class="details" id="' + id + '"' + (open ? '' : ' hidden') + '>' + (open ? renderDetails(row) : '') + '</div></article>';
+}
+
+function renderComparison(rows) {
+  const selected = state.compare.map((name) => rows.find((row) => row.resort.name === name)).filter(Boolean);
+  get("compare").hidden = !selected.length;
+  get("compare").innerHTML = '<h2>Compare resorts</h2><p class="muted">' + state.level + ' · ' + state.hours + ' forecast hours</p>'
+    + selected.map(({ resort, report }) => '<div class="comparison"><button type="button" class="text-button" data-jump="' + resort.name
+      + '">' + resort.name + '</button><strong>' + reportTotal(report) + '</strong><button type="button" class="action" data-compare="'
+      + resort.name + '" aria-label="Remove ' + resort.name + ' from comparison">×</button></div>').join("");
 }
 
 function render() {
-  const listEl = document.getElementById("resortList");
+  updateControls();
   if (!state.book) return;
-  const model = modelById(state.model);
-  const q = state.searchQuery.trim().toLowerCase();
-
-  const allRows = RESORTS.map((resort, index) => {
-    const bookItem = state.book[index];
-    const pack = bookItem[state.elevMode];
-    const series = seriesOf(pack, state.model);
-    const m = metrics(series);
-    const summitSeries = seriesOf(bookItem.summit, state.model);
-    const midSeries = seriesOf(bookItem.mid, state.model);
-    const baseSeries = seriesOf(bookItem.base, state.model);
-    return {
-      ...resort,
-      index,
-      pack,
-      series,
-      m,
-      summitM: metrics(summitSeries),
-      midM: metrics(midSeries),
-      baseM: metrics(baseSeries),
-      isFav: state.favorites.has(resort.name),
-    };
-  });
-
-  const sampleDates = allRows[0]?.series?.dates || [];
-  const weekendInfo = getWeekendInfo(sampleDates);
-  const wkSortBtn = document.querySelector('#sortPills [data-sort="weekend"]');
-  if (wkSortBtn && weekendInfo.shortRange) {
-    wkSortBtn.textContent = "Weekend " + weekendInfo.shortRange;
+  const all = RESORTS.map((resort, index) => ({
+    resort, index, data: state.book.resorts[index], report: state.book.resorts[index][state.level].windows[state.hours],
+  }));
+  const ranked = all.filter(({ resort }) => {
+    const query = state.query.trim().toLowerCase();
+    const matchesRegion = state.region === "ALL" || state.region === resort.state || (state.region === "FAV" && state.favorites.has(resort.name));
+    return matchesRegion && (resort.name + " " + regionNames[resort.state] + " " + resort.state).toLowerCase().includes(query);
+  }).sort((a, b) => Number(b.report.coverage === state.hours) - Number(a.report.coverage === state.hours)
+    || (b.report.snow ?? -1) - (a.report.snow ?? -1) || a.resort.name.localeCompare(b.resort.name));
+  const focus = document.activeElement;
+  const priorCard = focus?.closest(".resort-card")?.id;
+  const sortBy = ['open', 'compare', 'fav', 'history', 'level'].find((key) => focus?.dataset?.[key]);
+  const scrolls = new Map([...document.querySelectorAll('.hourly')].map((list) => [list.closest('.resort-card').id, list.scrollLeft]));
+  const list = get("resorts");
+  list.setAttribute("aria-busy", "false");
+  list.innerHTML = ranked.length ? ranked.map(renderResort).join("") : '<p class="empty">No resorts match these filters.</p>';
+  renderHero(ranked);
+  renderOutlook(ranked);
+  renderComparison(all);
+  for (const [id, scroll] of scrolls) {
+    const timeline = get(id)?.querySelector(".hourly");
+    if (timeline) timeline.scrollLeft = scroll;
   }
-
-  const filtered = allRows.filter((item) => {
-    if (state.stateFilter === "FAV" && !item.isFav) return false;
-    if (state.stateFilter !== "ALL" && state.stateFilter !== "FAV" && item.state !== state.stateFilter) return false;
-    if (state.stormOnly && !item.m.powderDay) return false;
-    if (q && !item.name.toLowerCase().includes(q) && !item.state.toLowerCase().includes(q)) return false;
-    return true;
-  });
-  const rows = sortGlobalResorts(filtered, state.sortBy, state.elevMode);
-
-  const heroCards = buildHeroCards(rows, weekendInfo, state.units);
-  heroCards.forEach((c, idx) => {
-    document.getElementById("top" + idx + "Label").textContent = c.label;
-    const valEl = document.getElementById("top" + idx + "Val");
-    valEl.textContent = c.value;
-    valEl.className = "stat-value " + snowToneClass(c.snowVal);
-    document.getElementById("top" + idx + "Name").textContent = c.sub;
-    const cardEl = document.getElementById("heroCard" + idx);
-    cardEl.onclick = c.resortName ? () => focusResort(c.resortName) : null;
-  });
-
-  const betsEl = document.getElementById("weekendBets");
-  const topWknd = sortGlobalResorts(allRows, "weekend", state.elevMode).slice(0, 3);
-  if (topWknd.length) {
-    betsEl.hidden = false;
-    betsEl.innerHTML = '<div class="weekend-bets-head"><span>Best bets this weekend</span><span>'
-      + (weekendInfo.shortRange ? weekendInfo.shortRange + " · sums " + weekendInfo.daysNote : "Sums Fri–Sun")
-      + '</span></div><div class="weekend-bets-row">'
-      + topWknd.map((r, idx) => '<button type="button" class="bet-pill" data-jump="' + r.name + '"><span>#' + (idx + 1) + " " + r.name + ' <small style="color:var(--muted)">' + r.state + '</small></span><strong class="' + snowToneClass(r.m.weekend) + '">' + formatSnow(r.m.weekend, state.units) + "</strong></button>").join("")
-      + "</div>";
-    betsEl.querySelectorAll("[data-jump]").forEach((btn) => {
-      btn.onclick = () => focusResort(btn.dataset.jump);
-    });
-  } else {
-    betsEl.hidden = true;
+  if (priorCard && sortBy) {
+    const replacement = [...(get(priorCard)?.querySelectorAll("button") ?? [])]
+      .find((button) => button.dataset[sortBy] === focus.dataset[sortBy]);
+    replacement?.focus({ preventScroll: true });
   }
+}
 
-  renderCompare(allRows, weekendInfo);
+function change() {
+  syncUrl();
+  render();
+}
 
-  if (!rows.length) {
-    listEl.innerHTML = '<div class="card empty">No resorts match this filter.</div>';
+function jumpToResort(name) {
+  const index = RESORTS.findIndex((resort) => resort.name === name);
+  if (index < 0) return;
+  if (!get("resort-" + index)) {
+    state.query = "";
+    state.region = "ALL";
+    get("query").value = "";
+    get("region").value = "ALL";
+  }
+  state.open.add(name);
+  change();
+  const card = get("resort-" + index);
+  card?.querySelector(".resort-name").focus({ preventScroll: true });
+  card?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+function setStatus(message) {
+  get("status").textContent = message;
+}
+
+function validForecast(data) {
+  return Number.isFinite(data?.generatedAt) && Number.isFinite(data.start)
+    && data.resorts?.length === RESORTS.length
+    && RESORTS.every(({ name }, i) => name === data.resorts[i]?.name
+      && ELEVATIONS.every((level) => WINDOWS.every(({ hours }) => data.resorts[i][level]?.windows?.[hours])));
+}
+
+function useForecast(data, message) {
+  state.book = data;
+  setStatus(message + " · " + clock.format(data.generatedAt) + " ET");
+  render();
+}
+
+async function getWeather(path) {
+  const response = await fetch("./api/" + path, { signal: AbortSignal.timeout(29_000) });
+  if (!response.ok) throw new Error("Weather request failed");
+  return response.json();
+}
+
+async function loadForecast(force = false) {
+  const refresh = get("refresh");
+  if (refresh.disabled) return;
+  const cached = read(forecastKey);
+  if (!state.book && validForecast(cached) && Date.now() - cached.generatedAt < forecastMaxAge) {
+    useForecast(cached, "Cached forecast");
+  }
+  if (!force && state.book && !state.book.stale && Date.now() - state.book.generatedAt < 15 * 60_000) return;
+  refresh.disabled = true;
+  if (!state.book) {
+    setStatus("Loading forecast");
+    get("resorts").setAttribute("aria-busy", "true");
+  }
+  try {
+    const data = await getWeather("forecast");
+    if (!validForecast(data) || Date.now() - data.generatedAt >= forecastMaxAge) throw new Error("Expired forecast");
+    save(forecastKey, data);
+    useForecast(data, data.stale ? "Cached forecast" : "Fetched");
+  } catch {
+    if (state.book && Date.now() - state.book.generatedAt < forecastMaxAge) {
+      setStatus("Refresh unavailable · cached " + clock.format(state.book.generatedAt) + " ET");
+    } else {
+      state.book = null;
+      get("resorts").setAttribute("aria-busy", "false");
+      get("resorts").innerHTML = '<p class="empty">Forecast unavailable. Use Refresh to try again.</p>';
+      get("best").innerHTML = '<p class="eyebrow">Best powder bet</p><h2>Forecast unavailable</h2>';
+      renderOutlook([]);
+      renderComparison([]);
+      setStatus("Forecast unavailable");
+    }
+  } finally {
+    refresh.disabled = false;
+  }
+}
+
+let archiveRequest;
+function loadArchive() {
+  if (archiveRequest || state.archive) return;
+  const cached = read(archiveKey);
+  if (Array.isArray(cached?.resorts) && Date.now() - cached.generatedAt < 12 * 60 * 60_000) {
+    state.archive = cached;
+    render();
     return;
   }
-
-  const wUnit = windUnitLabel(state.units);
-  const powderLabel = state.units === "metric" ? "15+ cm day" : '6"+ day';
-  listEl.innerHTML = rows.map((item, idx) => {
-    const open = state.openResorts.has(item.name);
-    const storm = item.m.powderDay;
-    const inCompare = state.compare.includes(item.name);
-    const finiteSnow = (item.series.snow || []).filter((v) => v != null);
-    const maxS = Math.max.apply(null, finiteSnow.concat([0]));
-    const maxScale = maxS > 0 ? maxS : 1;
-    const bars = (item.series.snow || []).map((v, di) => {
-      const dt = item.series.dates?.[di];
-      const lbl = dt ? monthDayLabel(dt) : ("Day " + (di + 1));
-      const tip = escAttr(lbl + ": " + (v == null ? "Beyond horizon" : formatSnow(v, state.units)));
-      if (v == null) return '<span class="spark-bar" style="height:4px;opacity:0.45" title="' + tip + '" data-spark-tip="' + tip + '"></span>';
-      const h = v > 0 ? Math.max(8, Math.round((v / maxScale) * 28)) : 4;
-      return '<span class="spark-bar' + (v > 0 ? " has-snow" : "") + '" style="height:' + h + 'px" title="' + tip + '" data-spark-tip="' + tip + '"></span>';
-    }).join("");
-    const days = (item.series.dates || []).map((dt, i) => {
-      const s = item.series.snow[i];
-      const r = item.series.rain ? item.series.rain[i] : 0;
-      const pt = item.series.precipType ? item.series.precipType[i] : null;
-      const hi = item.series.tMax[i];
-      const lo = item.series.tMin[i];
-      const fLo = item.series.feelsMin ? item.series.feelsMin[i] : null;
-      const w = item.series.maxWind ? item.series.maxWind[i] : null;
-      const g = item.series.maxGust ? item.series.maxGust[i] : null;
-      const beyond = s == null;
-      const lowConf = !beyond && i >= 10;
-      const isMixOrRain = !beyond && (pt === "mix" || pt === "rain" || (r != null && r >= 0.05));
-      const windCls = g != null && g >= WIND_HOLD_MPH ? " hold" : (g != null && g >= WIND_WARN_MPH ? " warn" : "");
-      return '<div class="day-cell' + (!beyond && s > 0 ? " snow-day" : "") + (isMixOrRain ? " mix-day" : "") + (lowConf ? " low-conf" : "") + (beyond ? " beyond-horizon" : "") + '">'
-        + '<div class="day-name">' + dayLabel(dt) + '</div>'
-        + '<div class="day-snow ' + (beyond || s === 0 ? "none" : snowToneClass(s)) + '">' + (beyond ? "Beyond" : formatSnow(s, state.units)) + '</div>'
-        + (isMixOrRain && r >= 0.03 ? '<div class="day-rain">' + (pt === "mix" ? "Mix " : "💧") + formatRain(r, state.units) + '</div>' : "")
-        + '<div class="day-temp">' + (beyond ? "horizon" : (hi == null || lo == null ? "—" : formatTemp(hi, state.units) + "/" + formatTemp(lo, state.units))) + '</div>'
-        + (!beyond && fLo != null ? '<div class="day-temp">FL ' + formatTemp(fLo, state.units) + '</div>' : "")
-        + (!beyond && g != null ? '<div class="day-wind' + windCls + '">' + (g >= WIND_HOLD_MPH ? "💨" : "") + formatWind(w, state.units) + "/" + formatWind(g, state.units) + (state.units === "metric" ? "k" : "m") + '</div>' : "")
-        + (lowConf ? '<div class="day-conf">Low conf</div>' : "") + "</div>";
-    }).join("");
-    let hourly = "";
-    if (open) {
-      const hData = getHourlyRowsForView(state.book[item.index], item, state.elevMode, state.model);
-      if (!hData.length) hourly = '<p class="note">Hourly timeline isn’t available for this view.</p>';
-      else {
-        hourly = '<div class="strip">' + stripHead("Next 48 hours (" + state.elevMode + " · precip · temp/FL · wind)") + '<div class="strip-scroller-wrap"><div class="hourly-scroll">' + hData.map((h) => {
-          const beyond = h.snow == null;
-          const isMixOrRain = !beyond && (h.type === "mix" || h.type === "rain");
-          const icon = h.type === "snow" ? "❄️" : (h.type === "mix" ? "🌨️" : (h.type === "rain" ? "🌧️" : "☁️"));
-          const valStr = beyond ? "—" : (h.snow > 0 ? formatSnow(h.snow, state.units) : (h.rain > 0 ? formatRain(h.rain, state.units) : "Dry"));
-          const windCls = h.gust != null && h.gust >= WIND_HOLD_MPH ? " hold" : (h.gust != null && h.gust >= WIND_WARN_MPH ? " warn" : "");
-          return '<div class="hr-cell' + (!beyond && h.snow > 0 ? " hr-snow" : "") + (isMixOrRain ? " hr-mix" : "") + '">'
-            + '<div class="hr-time">' + hourLabel(h.time) + '</div>'
-            + '<div class="hr-val' + (beyond || (h.snow === 0 && h.rain === 0) ? " none" : " " + snowToneClass(h.snow)) + '">' + icon + " " + valStr + '</div>'
-            + '<div class="hr-sub">' + formatTemp(h.temp, state.units) + (h.feels != null ? " · FL " + formatTemp(h.feels, state.units) : "") + '</div>'
-            + '<div class="hr-sub hr-wind' + windCls + '">' + formatWind(h.wind, state.units) + "/" + formatWind(h.gust, state.units) + " " + wUnit + '</div>'
-            + "</div>";
-        }).join("") + "</div></div></div>";
-      }
-    }
-    const badges = [];
-    if (item.summitM.maxGust3 >= WIND_HOLD_MPH) badges.push('<span class="flag-badge flag-wind-hold">💨 Lift-hold risk (' + formatWind(item.summitM.maxGust3, state.units) + " " + wUnit + ' summit)</span>');
-    else if (item.summitM.maxGust3 >= WIND_WARN_MPH) badges.push('<span class="flag-badge flag-wind-warn">🌬️ Gusty summit (' + formatWind(item.summitM.maxGust3, state.units) + " " + wUnit + ')</span>');
-    if (item.baseM.rain7 >= 0.15 && item.summitM.snow7 >= 1 && item.summitM.rain7 < 0.1) {
-      badges.push('<span class="flag-badge flag-mix">💧 Rain at base (' + formatRain(item.baseM.rain7, state.units) + ') / Snow at summit</span>');
-    } else if (item.m.rain7 >= 0.2 && item.m.snow7 >= 0.5) {
-      badges.push('<span class="flag-badge flag-rain">🌧️ Rain/Mix risk (' + formatRain(item.m.rain7, state.units) + ' rain 7d)</span>');
-    } else if (item.m.snow7 >= 2 && item.m.rain7 < 0.05) {
-      badges.push('<span class="flag-badge flag-dry">❄️ All-snow next 7d</span>');
-    }
-    const badgesHtml = badges.length ? '<div class="flags-row">' + badges.join("") + "</div>" : "";
-
-    const midElev = Math.round((item.summit + item.base) / 2);
-    const elevBreakdown = '<div class="elev-breakdown">'
-      + '<div class="elev-box"><div class="elev-box-head">Summit <span>' + formatElev(item.summit, state.units) + '</span></div><div class="elev-box-vals">48h <strong>' + formatSnow(item.summitM.snow48, state.units) + '</strong> · 7d <strong>' + formatSnow(item.summitM.snow7, state.units) + '</strong> · ' + (item.summitM.rain7 >= 0.05 ? formatRain(item.summitM.rain7, state.units) + ' rain' : 'Dry') + '</div></div>'
-      + '<div class="elev-box"><div class="elev-box-head">Mid <span>' + formatElev(midElev, state.units) + '</span></div><div class="elev-box-vals">48h <strong>' + formatSnow(item.midM.snow48, state.units) + '</strong> · 7d <strong>' + formatSnow(item.midM.snow7, state.units) + '</strong> · ' + (item.midM.rain7 >= 0.05 ? formatRain(item.midM.rain7, state.units) + ' rain' : 'Dry') + '</div></div>'
-      + '<div class="elev-box"><div class="elev-box-head">Base <span>' + formatElev(item.base, state.units) + '</span></div><div class="elev-box-vals">48h <strong>' + formatSnow(item.baseM.snow48, state.units) + '</strong> · 7d <strong>' + formatSnow(item.baseM.snow7, state.units) + '</strong> · ' + (item.baseM.rain7 >= 0.05 ? formatRain(item.baseM.rain7, state.units) + ' rain' : 'Dry') + '</div></div>'
-      + "</div>";
-
-    const archItem = state.archive && state.archive.resorts ? state.archive.resorts[item.index] : null;
-    const arch = archItem ? archItem[state.elevMode] : null;
-    const histLine = arch
-      ? '<div class="history-line">Modeled history (Open-Meteo): 24h <strong>' + formatSnow(arch.last24h, state.units) + '</strong> · 7d <strong>' + formatSnow(arch.last7d, state.units) + '</strong> · Season (Nov 1+) <strong>' + formatSnow(arch.seasonTotal, state.units) + '</strong></div>'
-      : "";
-    let histDrawer = "";
-    if (open && arch) {
-      const pastCells = arch.last7Days.map((d) => {
-        const hasRain = d.rain >= 0.03;
-        return '<div class="day-cell' + (d.snow > 0 ? " snow-day" : "") + (hasRain ? " mix-day" : "") + '">'
-          + '<div class="day-name">' + dayLabel(d.date) + '</div>'
-          + '<div class="day-snow ' + (d.snow === 0 ? "none" : snowToneClass(d.snow)) + '">' + formatSnow(d.snow, state.units) + '</div>'
-          + (hasRain ? '<div class="day-rain">💧' + formatRain(d.rain, state.units) + '</div>' : "")
-          + '<div class="day-temp">' + (d.tMax == null || d.tMin == null ? "—" : formatTemp(d.tMax, state.units) + "/" + formatTemp(d.tMin, state.units)) + '</div>'
-          + "</div>";
-      }).join("");
-      const max30 = Math.max.apply(null, arch.last30Days.map((d) => d.snow).concat([1]));
-      const first30 = arch.last30Days[0] ? monthDayLabel(arch.last30Days[0].date) : "";
-      const last30 = arch.last30Days.length ? monthDayLabel(arch.last30Days[arch.last30Days.length - 1].date) : "";
-      const histBars = arch.last30Days.map((d) => {
-        const pct = d.snow > 0 ? Math.max(12, Math.round((d.snow / max30) * 100)) : (d.rain >= 0.1 ? 16 : 6);
-        const cls = d.snow > 0 ? " has-snow" : (d.rain >= 0.1 ? " has-rain" : "");
-        const tip = monthDayLabel(d.date) + ": " + formatSnow(d.snow, state.units) + (d.rain >= 0.03 ? " (" + formatRain(d.rain, state.units) + " rain)" : "");
-        const safeTip = escAttr(tip);
-        return '<button type="button" class="hist-bar' + cls + '" style="height:' + pct + '%" title="' + safeTip + '" data-hist-tip="' + safeTip + '" aria-label="' + safeTip + '"></button>';
-      }).join("");
-      histDrawer = '<div class="strip">' + stripHead("Last 7 days — Modeled History (Open-Meteo reanalysis · " + state.elevMode + ")") + '<div class="strip-scroller-wrap"><div class="daily-scroll">' + pastCells + '</div></div></div>'
-        + '<div class="hist-chart-box"><div class="hist-chart-head"><div class="drawer-title">Last 30 days — Modeled snowfall (reanalysis)</div><div class="hist-chart-readout" data-hist-readout>Hover/tap bar for day</div></div>'
-        + '<div class="hist-bars-wrap"><div class="hist-y-axis"><span>' + formatSnow(max30, state.units) + '</span><span>' + formatSnow(0, state.units) + '</span></div><div class="hist-bars">' + histBars + '</div></div>'
-        + '<div class="hist-x-axis"><span>' + first30 + '</span><span>' + last30 + '</span></div></div>';
-    }
-
-    const headlineVal = model.shortRangeOnly ? item.m.snow48 : item.m.snow16;
-    const lateWarn = !model.shortRangeOnly && item.m.snow16 != null && item.m.snow16 >= 2 && item.m.lateShare > 0.4
-      ? '<p class="note warn">' + Math.round(item.m.lateShare * 100) + '% of total is Days 11–16 (low confidence).</p>'
-      : "";
-    const note = (item.m.snow48 != null && item.m.snow48 >= 4 ? '<p class="note">Solid next-48-hour total.</p>' : (item.m.weekend != null && item.m.weekend >= 6 ? '<p class="note">Strong ' + weekendInfo.daysNote + ' total.</p>' : "")) + lateWarn;
-    const elev = state.elevMode === "summit"
-      ? "<strong>Summit " + formatElev(item.summit, state.units) + "</strong> · Base " + formatElev(item.base, state.units)
-      : "<strong>Base " + formatElev(item.base, state.units) + "</strong> · Summit " + formatElev(item.summit, state.units);
-    const rangeInfo = formatRangeOrComparison(item.pack, state.model, state.units);
-    const wkPillLabel = weekendInfo.shortRange ? "Wknd (" + weekendInfo.daysNote + ")" : "Wknd";
-    const sparkLabel = "max " + formatSnow(maxS, state.units);
-    return '<article class="card' + (open ? " open" : "") + (storm ? " storm-alert" : "") + '" data-name="' + item.name + '">'
-      + '<div class="card-top"><div><div class="title-row"><span class="rank-badge">#' + (idx + 1) + '</span><button class="fav-btn' + (item.isFav ? " pinned" : "") + '" type="button" data-fav="' + item.name + '" aria-label="' + (item.isFav ? "Unpin " : "Pin ") + item.name + '">' + (item.isFav ? "★" : "☆") + '</button><button class="name-btn" type="button">' + item.name + '</button><span class="state-badge">' + item.state + "</span>" + (storm ? '<span class="storm-pill">' + powderLabel + '</span>' : "") + '<button type="button" class="compare-btn' + (inCompare ? " active" : "") + '" data-compare="' + item.name + '">' + (inCompare ? "✓ Comparing" : "+ Compare") + '</button></div><div class="elev-meta">' + elev + '</div><div class="best-day-line">Best day (7d): ' + formatBestDayLabel(item.m.bestDay, state.units) + "</div>" + histLine + badgesHtml + note + "</div>"
-      + '<div class="snow-hero"><div class="snow-total ' + snowToneClass(headlineVal) + '">' + formatSnow(headlineVal, state.units) + "<span>" + model.label + " · " + model.horizon + "</span></div>" + (rangeInfo.text ? '<div class="model-range">' + rangeInfo.text + "</div>" : "") + (rangeInfo.disagree ? '<div class="disagree-pill">Models disagree</div>' : "") + "</div></div>"
-      + '<button class="metrics" type="button"><span class="mini-pills"><span class="mini-pill' + (state.sortBy === "snow48" ? " highlight" : "") + '">48h <strong class="' + snowToneClass(item.m.snow48) + '">' + formatSnow(item.m.snow48, state.units) + '</strong></span><span class="mini-pill' + (state.sortBy === "weekend" ? " highlight" : "") + '">' + wkPillLabel + ' <strong class="' + snowToneClass(item.m.weekend) + '">' + formatSnow(item.m.weekend, state.units) + '</strong></span><span class="mini-pill' + (state.sortBy === "snow7" ? " highlight" : "") + '">7d <strong class="' + snowToneClass(item.m.snow7) + '">' + formatSnow(item.m.snow7, state.units) + '</strong></span></span><span class="spark-wrap"><span class="spark-head"><span class="spark-readout" data-spark-readout></span><span>' + sparkLabel + '</span></span><span class="sparkline">' + bars + "</span></span></button>"
-      + '<div class="daily-drawer">' + elevBreakdown + histDrawer + '<div class="strip">' + stripHead(model.horizon + " daily (temp · FL · wind/gust)") + '<div class="strip-scroller-wrap"><div class="daily-scroll">' + days + "</div></div></div>" + hourly + "</div></article>";
-  }).join("");
-  bindStrips();
-}
-
-function stripHead(label) {
-  return '<div class="strip-head"><div class="drawer-title">' + label + '</div><div class="strip-nav"><span class="strip-hint">Scroll</span><button class="scroll-btn" type="button" data-dir="-1" aria-label="Scroll back">‹</button><button class="scroll-btn" type="button" data-dir="1" aria-label="Scroll forward">›</button></div></div>';
-}
-function bindStrips() {
-  document.querySelectorAll(".strip").forEach((strip) => {
-    const scroller = strip.querySelector(".daily-scroll, .hourly-scroll");
-    const wrap = strip.querySelector(".strip-scroller-wrap");
-    const prev = strip.querySelector('[data-dir="-1"]');
-    const next = strip.querySelector('[data-dir="1"]');
-    if (!scroller || !prev || !next) return;
-    const update = () => {
-      const max = scroller.scrollWidth - scroller.clientWidth;
-      const canLeft = scroller.scrollLeft > 1;
-      const canRight = max > 1 && scroller.scrollLeft < max - 1;
-      prev.disabled = !canLeft;
-      next.disabled = !canRight;
-      if (wrap) {
-        wrap.classList.toggle("can-left", canLeft);
-        wrap.classList.toggle("can-right", canRight);
-      }
-    };
-    const step = () => Math.max(scroller.clientWidth * 0.85, 72);
-    prev.onclick = (event) => {
-      event.stopPropagation();
-      scroller.scrollBy({ left: -step(), behavior: "smooth" });
-    };
-    next.onclick = (event) => {
-      event.stopPropagation();
-      scroller.scrollBy({ left: step(), behavior: "smooth" });
-    };
-    scroller.addEventListener("scroll", update, { passive: true });
-    update();
-  });
-  document.querySelectorAll(".spark-wrap").forEach((wrap) => {
-    const readout = wrap.querySelector("[data-spark-readout]");
-    if (!readout) return;
-    wrap.querySelectorAll(".spark-bar").forEach((bar) => {
-      const show = (e) => {
-        if (e.type === "click") e.stopPropagation();
-        wrap.querySelectorAll(".spark-bar.active").forEach((b) => b.classList.remove("active"));
-        bar.classList.add("active");
-        readout.textContent = bar.dataset.sparkTip || "";
-      };
-      bar.onmouseenter = show;
-      bar.onclick = show;
-    });
-  });
-  document.querySelectorAll(".hist-chart-box").forEach((box) => {
-    const readout = box.querySelector("[data-hist-readout]");
-    if (!readout) return;
-    box.querySelectorAll(".hist-bar").forEach((bar) => {
-      const show = (e) => {
-        e.stopPropagation();
-        box.querySelectorAll(".hist-bar.active").forEach((b) => b.classList.remove("active"));
-        bar.classList.add("active");
-        readout.textContent = bar.dataset.histTip || "";
-      };
-      bar.onmouseenter = show;
-      bar.onclick = show;
-      bar.onfocus = show;
-    });
+  archiveRequest = getWeather("archive").then((archive) => {
+    if (!Array.isArray(archive?.resorts)) throw new Error("Invalid archive");
+    state.archive = archive;
+    save(archiveKey, archive);
+  }).catch(() => { state.archive = { resorts: [] }; }).finally(() => {
+    archiveRequest = null;
+    render();
   });
 }
 
-function toggleCompare(name) {
-  if (state.compare.includes(name)) {
-    state.compare = state.compare.filter((n) => n !== name);
-  } else {
-    if (state.compare.length >= 3) state.compare = state.compare.slice(1);
-    state.compare.push(name);
-  }
-  syncUrl();
-  render();
-}
-function toggleFav(name) {
-  if (state.favorites.has(name)) state.favorites.delete(name);
-  else state.favorites.add(name);
-  localStorage.setItem(FAV_KEY, JSON.stringify([...state.favorites]));
-  render();
-}
-function toggleCard(name) {
-  if (state.openResorts.has(name)) state.openResorts.delete(name);
-  else state.openResorts.add(name);
-  syncUrl();
-  render();
-}
-
-document.getElementById("resortList").onclick = (event) => {
-  if (event.target.closest(".scroll-btn") || event.target.closest(".strip") || event.target.closest(".hist-chart-box")) return;
-  const cmp = event.target.closest("[data-compare]");
-  if (cmp) { toggleCompare(cmp.dataset.compare); return; }
-  const fav = event.target.closest("[data-fav]");
-  if (fav) { toggleFav(fav.dataset.fav); return; }
-  const card = event.target.closest("[data-name]");
-  if (card) toggleCard(card.dataset.name);
-};
-searchInput.oninput = (event) => {
-  state.searchQuery = event.target.value;
-  syncUrl();
-  render();
-};
-document.getElementById("btnSummit").onclick = () => {
-  state.elevMode = "summit";
-  btnSummit.classList.add("active");
-  btnBase.classList.remove("active");
-  syncUrl();
-  render();
-};
-document.getElementById("btnBase").onclick = () => {
-  state.elevMode = "base";
-  btnBase.classList.add("active");
-  btnSummit.classList.remove("active");
-  syncUrl();
-  render();
-};
-document.getElementById("stormFilterBtn").onclick = (event) => {
-  state.stormOnly = !state.stormOnly;
-  event.currentTarget.classList.toggle("active", state.stormOnly);
-  event.currentTarget.setAttribute("aria-pressed", state.stormOnly ? "true" : "false");
-  syncUrl();
-  render();
-};
-document.getElementById("modelPills").onclick = (event) => {
-  const button = event.target.closest("[data-model]");
-  if (!button) return;
-  document.querySelectorAll("#modelPills .chip").forEach((chip) => chip.classList.remove("active"));
-  button.classList.add("active");
-  state.model = button.dataset.model;
-  syncUrl();
-  render();
-};
-document.getElementById("sortPills").onclick = (event) => {
-  const button = event.target.closest("[data-sort]");
-  if (!button) return;
-  document.querySelectorAll("#sortPills .chip").forEach((chip) => chip.classList.remove("active"));
-  button.classList.add("active");
-  state.sortBy = button.dataset.sort;
-  syncUrl();
-  render();
-};
-document.getElementById("stateFilters").onclick = (event) => {
-  const button = event.target.closest("[data-state]");
-  if (!button) return;
-  document.querySelectorAll("#stateFilters .chip").forEach((chip) => chip.classList.remove("active"));
-  button.classList.add("active");
-  state.stateFilter = button.dataset.state;
-  syncUrl();
-  render();
-};
-themeBtn.onclick = () => {
-  state.theme = state.theme === "light" ? "dark" : "light";
-  localStorage.setItem(THEME_KEY, state.theme);
-  applyTheme();
-};
-unitsBtn.onclick = () => {
+get("windows").innerHTML = WINDOWS.map(({ hours, label }) => '<button type="button" data-hours="' + hours + '">' + label + '</button>').join("");
+get("query").value = state.query;
+get("region").value = state.region;
+get("query").addEventListener("input", (event) => { state.query = event.target.value; change(); });
+get("region").addEventListener("change", (event) => { state.region = event.target.value; change(); });
+get("units").onclick = () => {
   state.units = state.units === "metric" ? "in" : "metric";
-  localStorage.setItem(UNITS_KEY, state.units);
-  applyUnits();
+  save(unitsKey, state.units);
+  applyPreferences();
   render();
 };
-document.getElementById("refreshBtn").onclick = () => { loadData(true); loadArchive(true); };
-
-// Install hint (beforeinstallprompt or iOS Add to Home Screen)
-const installBanner = document.getElementById("installBanner");
-const installActionBtn = document.getElementById("installActionBtn");
-const installDismissBtn = document.getElementById("installDismissBtn");
-let deferredInstallPrompt = null;
-const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-let installDismissed = false;
-try { installDismissed = localStorage.getItem(INSTALL_DISMISSED_KEY) === "1"; } catch (e) {}
-if (!isStandalone && !installDismissed && installBanner) {
-  installBanner.hidden = false;
-}
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  if (!isStandalone && !installDismissed && installBanner && installActionBtn) {
-    installBanner.hidden = false;
-    installActionBtn.hidden = false;
-    document.getElementById("installText").textContent = "Install Northeast Snow for one-tap offline lodge access.";
-  }
+get("theme").onclick = () => {
+  state.theme = state.theme === "light" ? "dark" : "light";
+  save(themeKey, state.theme);
+  applyPreferences();
+};
+get("refresh").onclick = () => loadForecast(true);
+document.querySelector("main").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const { level, hours, open, jump, fav, compare, history: past } = button.dataset;
+  if (jump) { jumpToResort(jump); return; }
+  if (level) state.level = level;
+  else if (hours) state.hours = Number(hours);
+  else if (open) {
+    if (state.open.has(open)) state.open.delete(open);
+    else state.open.add(open);
+  } else if (fav) {
+    if (state.favorites.has(fav)) state.favorites.delete(fav);
+    else state.favorites.add(fav);
+    save(favoritesKey, [...state.favorites]);
+  } else if (compare) {
+    if (state.compare.includes(compare)) state.compare = state.compare.filter((name) => name !== compare);
+    else if (state.compare.length < 3) state.compare.push(compare);
+  } else if (past) {
+    if (state.historyOpen.has(past)) state.historyOpen.delete(past);
+    else { state.historyOpen.add(past); loadArchive(); }
+  } else return;
+  change();
 });
-if (installActionBtn) {
-  installActionBtn.onclick = async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    installBanner.hidden = true;
-  };
-}
-if (installDismissBtn) {
-  installDismissBtn.onclick = () => {
-    installDismissed = true;
-    localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
-    installBanner.hidden = true;
-  };
-}
 
-loadData(false);
-loadArchive(false);
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  get("install").hidden = false;
+  get("install").onclick = async () => {
+    await event.prompt();
+    get("install").hidden = true;
+  };
+});
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register("./sw.js", { updateViaCache: "none" })
-      .then((reg) => {
-        // A new worker activates itself and reloads open pages; also re-check when a tab regains focus.
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") reg.update().catch(() => {});
-        });
-      })
-      .catch(() => {});
-  });
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
+  }, { once: true });
 }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadForecast();
+});
+applyPreferences();
+updateControls();
+loadForecast();

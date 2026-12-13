@@ -1,0 +1,16 @@
+export const RESORTS = [
+  { name: "Stowe", state: "VT", base: 1280, summit: 3625, lat: 44.5303, lon: -72.7814 },
+  { name: "Okemo", state: "VT", base: 1144, summit: 3344, lat: 43.4018, lon: -72.717 },
+  { name: "Mount Snow", state: "VT", base: 1900, summit: 3600, lat: 42.9602, lon: -72.9204 },
+  { name: "Killington", state: "VT", base: 1165, summit: 4241, lat: 43.6045, lon: -72.8201 },
+  { name: "Sugarbush", state: "VT", base: 1483, summit: 4083, lat: 44.1358, lon: -72.8944 },
+  { name: "Jay Peak", state: "VT", base: 1750, summit: 3862, lat: 44.9379, lon: -72.5045 },
+  { name: "Attitash", state: "NH", base: 600, summit: 2350, lat: 44.0828, lon: -71.2294 },
+  { name: "Wildcat", state: "NH", base: 1950, summit: 4062, lat: 44.2636, lon: -71.2392 },
+  { name: "Mount Sunapee", state: "NH", base: 1230, summit: 2743, lat: 43.3312, lon: -72.0801 },
+  { name: "Crotched Mountain", state: "NH", base: 1050, summit: 2066, lat: 42.9984, lon: -71.8737 },
+  { name: "Loon", state: "NH", base: 860, summit: 3050, lat: 44.0364, lon: -71.6214 },
+  { name: "Sunday River", state: "ME", base: 800, summit: 3150, lat: 44.4734, lon: -70.8569 },
+  { name: "Sugarloaf", state: "ME", base: 1417, summit: 4237, lat: 45.0314, lon: -70.3131 },
+  { name: "Pleasant Mountain", state: "ME", base: 600, summit: 1900, lat: 44.0589, lon: -70.8161 },
+];

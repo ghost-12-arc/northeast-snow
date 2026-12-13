@@ -1,100 +1,80 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#090d16">
+  <meta name="theme-color" content="#0a111c">
+  <meta name="description" content="Compare mountain snowfall, snow lines and summit wind across 14 Northeast ski resorts.">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="NE Snow">
-  <title>Northeast Snow · 16-Day Base & Summit Forecast</title>
+  <title>Northeast Snow | Mountain forecast</title>
   <link rel="manifest" href="./manifest.json">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Cpath d='M4 26L12 10l5 8 4-6 7 14H4z' fill='%2338bdf8'/%3E%3C/svg%3E">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="header-row">
-        <div class="brand">
-          <div class="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><path d="M3 27L12 8l6 10 4-7 8 16H3z" fill="#06101e"/></svg>
-          </div>
-          <div>
-            <h1>Northeast Snow</h1>
-            <div class="sub">Base & summit · 5 models + HRRR</div>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button class="btn-ghost" id="themeBtn" type="button" aria-label="Toggle color theme">Light</button>
-          <button class="btn-ghost" id="unitsBtn" type="button" aria-label="Toggle units">cm / °C</button>
-          <button class="btn-ghost" id="refreshBtn" type="button">Refresh</button>
-        </div>
-      </div>
-      <div class="controls-row">
-        <div class="segmented" role="group" aria-label="Elevation">
-          <button id="btnSummit" class="active" type="button">Summit</button>
-          <button id="btnBase" type="button">Base</button>
-        </div>
-        <button class="chip storm-toggle" id="stormFilterBtn" type="button" aria-pressed="false" title="Filter to resorts with at least one 6-inch+ day in the next 7 days">6"+ powder day (7d)</button>
-      </div>
-      <div class="controls-row">
-        <div class="search-wrap">
-          <input id="searchInput" class="search-input" type="search" placeholder="Search resort or state (e.g. Stowe, VT)…" aria-label="Search resorts" />
-        </div>
-      </div>
-      <div class="chip-row" id="modelPills" role="group" aria-label="Weather model">
-        <button class="chip active" type="button" data-model="consensus">Consensus (15d)</button>
-        <button class="chip" type="button" data-model="hrrr_conus">HRRR (48h)</button>
-        <button class="chip" type="button" data-model="ecmwf_ifs">Euro (15d)</button>
-        <button class="chip" type="button" data-model="gfs_seamless">GFS (16d)</button>
-        <button class="chip" type="button" data-model="nbm_conus">NBM (11d)</button>
-        <button class="chip" type="button" data-model="gem_seamless">GEM (10d)</button>
-      </div>
-      <div class="chip-row" id="sortPills" role="group" aria-label="Sort">
-        <button class="chip active" type="button" data-sort="snow48">Next 48h</button>
-        <button class="chip" type="button" data-sort="weekend">This weekend</button>
-        <button class="chip" type="button" data-sort="snow7">7-day</button>
-        <button class="chip" type="button" data-sort="snow16">16-day</button>
-        <button class="chip" type="button" data-sort="elev">Elevation</button>
-      </div>
-      <div class="chip-row" id="stateFilters" role="group" aria-label="State">
-        <button class="chip active" type="button" data-state="ALL">All 14</button>
-        <button class="chip" type="button" data-state="FAV">Favorites</button>
-        <button class="chip" type="button" data-state="VT">VT</button>
-        <button class="chip" type="button" data-state="NH">NH</button>
-        <button class="chip" type="button" data-state="ME">ME</button>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="Northeast Snow home"><img src="./icon-192.png" width="38" height="38" alt="">Northeast <strong>Snow</strong></a>
+      <nav class="header-nav" aria-label="Page"><a href="#leaderboard">Forecast</a><a href="#methodology">Methodology</a></nav>
+      <div class="preferences">
+        <button id="units" class="quiet" type="button" aria-label="Switch forecast units">°F / in</button>
+        <button id="theme" class="quiet theme-button" type="button" aria-label="Switch color theme" title="Switch color theme">☀</button>
+        <button id="install" class="quiet" type="button" hidden>Install</button>
       </div>
     </div>
   </header>
-  <main class="container">
-    <div class="status-bar">
-      <span id="statusText">Loading forecasts…</span>
-      <span id="updatedBadge"></span>
-    </div>
-    <div class="install-banner" id="installBanner" hidden>
-      <span id="installText">Tip: Add to Home Screen via Share → Add to Home Screen for offline lodge access.</span>
-      <div class="install-banner-actions">
-        <button class="btn-ghost" id="installActionBtn" type="button" hidden>Install</button>
-        <button class="btn-ghost" id="installDismissBtn" type="button" aria-label="Dismiss install hint">×</button>
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy">
+        <p class="eyebrow">Vermont · New Hampshire · Maine</p>
+        <h1 id="title">Mountain snowfall forecast</h1>
+        <p>Compare snowfall, summit winds and the rain–snow line across 14 ski areas.</p>
       </div>
-    </div>
-    <section class="summary-grid">
-      <div class="stat-card clickable" id="heroCard0"><div class="stat-label" id="top0Label">Next 48h</div><div class="stat-value" id="top0Val">—</div><div class="stat-sub" id="top0Name">—</div></div>
-      <div class="stat-card clickable" id="heroCard1"><div class="stat-label" id="top1Label">Weekend</div><div class="stat-value" id="top1Val">—</div><div class="stat-sub" id="top1Name">—</div></div>
-      <div class="stat-card clickable" id="heroCard2"><div class="stat-label" id="top2Label">7-day</div><div class="stat-value" id="top2Val">—</div><div class="stat-sub" id="top2Name">—</div></div>
+      <div class="hero-pick" id="best" aria-live="polite">
+        <p class="eyebrow">Best powder bet</p><div class="placeholder pick-placeholder"></div>
+      </div>
     </section>
-    <section class="weekend-bets" id="weekendBets" hidden></section>
-    <section class="compare-panel" id="comparePanel" hidden></section>
-    <div class="resort-list" id="resortList"></div>
-    <footer class="methodology" id="methodologyNote">
-      <h2>Methodology &amp; Models</h2>
-      <p><strong>Data source:</strong> Free Open-Meteo Forecast API queried hourly at each mountain's coordinates and summit elevation, then downscaled to mid-mountain and base elevations.</p>
-      <p><strong>Consensus:</strong> Per-day <strong>median</strong> of models covering that day (5 models on Days 1–2 including HRRR, 4 on Days 3–10, 3 on Day 11, Euro-only on Days 12–15 — GFS is excluded when fewer than 3 models cover a day so single-model outliers cannot skew late-range totals). Days 11–16 are dimmed as low confidence.</p>
-      <p><strong>Snowfall, rain/snow line &amp; snow ratio:</strong> Temperature and feels-like adjust with altitude at 3.57°F/1,000 ft (6.5°C/km). Snow line sits 800 ft below freezing level (using model freezing level, falling back to HRRR → GFS → lapse-rate estimate). Temperature-dependent snow-to-liquid ratio: 8:1 (≥30°F or mix), 10:1 (25–29°F), 12:1 (20–24°F), 15:1 (12–19°F), 18:1 (&lt;12°F). Lift-hold risk flags summit gusts ≥40 mph.</p>
-      <p><strong>Models &amp; horizons:</strong> HRRR CONUS (3 km, 48h, 1h updates) · Euro ECMWF IFS (9 km, 15d, 6h) · GFS Seamless (13–25 km, 16d, 6h) · NBM CONUS (2.5 km, 11d, 1h) · GEM Seamless (15 km, 10d, 12h).</p>
-      <p><strong>Past snowfall history:</strong> Modeled daily reanalysis from Open-Meteo Archive (since Nov 1 of the current ski season, cached 12h). These are modeled estimates, not official resort stake measurements.</p>
-    </footer>
+    <div class="section-header" id="leaderboard">
+      <div><h2>Resort leaderboard</h2><p id="summary">14 resorts · Summit forecast</p></div>
+      <div class="status"><span id="status" role="status">Loading forecast</span><button class="quiet" id="refresh" type="button">Refresh</button></div>
+    </div>
+    <section class="controls" aria-label="Forecast filters">
+      <div id="windows" class="tabs" role="group" aria-label="Snowfall window"></div>
+      <div class="secondary-filters">
+        <label class="search"><span class="sr-only">Search resorts</span><input type="search" id="query" placeholder="Search resorts"></label>
+        <label><span class="sr-only">Region or favorites</span><select id="region"><option value="ALL">All regions</option><option value="FAV">Favorites</option><option value="VT">Vermont</option><option value="NH">New Hampshire</option><option value="ME">Maine</option></select></label>
+        <div class="segmented" id="levels" role="group" aria-label="Mountain elevation"><button type="button" data-level="summit">Summit</button><button type="button" data-level="base">Base</button></div>
+      </div>
+    </section>
+    <div class="dashboard">
+      <section class="ranking" aria-label="Ranked ski resorts">
+        <div class="column-head" aria-hidden="true"><span>Mountain</span><span>Model agreement</span><span>Snowfall</span></div>
+        <div id="resorts" aria-busy="true">
+          <div class="skeleton-row"><i></i><i></i><i></i></div>
+          <div class="skeleton-row"><i></i><i></i><i></i></div>
+          <div class="skeleton-row"><i></i><i></i><i></i></div>
+          <div class="skeleton-row"><i></i><i></i><i></i></div>
+          <div class="skeleton-row"><i></i><i></i><i></i></div>
+        </div>
+      </section>
+      <aside class="side">
+        <section class="panel" id="outlook"><h2>Extended outlook</h2><p class="muted">Days 11–16 · 24-hour blocks, Eastern time</p><div class="placeholder outlook-placeholder"></div></section>
+        <section class="panel" id="compare" hidden></section>
+        <section class="panel agreement-guide"><h2>Reading model agreement</h2>
+          <p>Snowfall totals are compared over the same forecast hours. Short-range models drop out of the spread when they can no longer cover the full window.</p>
+          <ul><li><span class="dot high"></span><strong>High</strong> · Models cluster closely</li><li><span class="dot medium"></span><strong>Medium</strong> · Some spread or a longer lead</li><li><span class="dot low"></span><strong>Low</strong> · Storm totals diverge</li><li><span class="dot limited"></span><strong>Limited</strong> · Too few complete forecasts</li></ul>
+        </section>
+      </aside>
+    </div>
+    <section class="methodology" id="methodology" aria-labelledby="method-title">
+      <h2 id="method-title">Forecast methodology</h2>
+      <div>
+        <p><strong>Model blend</strong> The first 48 hours favor NOAA NBM, RRFS CONUS and Canadian GEM/HRDPS. Through day 10, NBM, ECMWF IFS, GEM and GFS carry the blend while RRFS tapers out at its available horizon. Days 11–16 are a lower-confidence IFS/GFS outlook, with GFS alone after IFS coverage ends.</p>
+        <p><strong>Mountain weather</strong> Open-Meteo gets separate summit and base elevation requests. Snowfall uses the model’s liquid equivalent, local temperature and available snow-line guidance. NBM's native snowfall anchors its estimate where the phase agrees. Surface snow ratios estimate fresh snow density. A 40 mph summit gust flags potential wind holds.</p>
+      </div>
+      <p class="credit">Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>, adjusted and blended by Northeast Snow. Wind and precipitation phase are forecast estimates. Check the resort’s lift report before travel.</p>
+    </section>
   </main>
   <script type="module" src="./app.js"></script>
 </body>

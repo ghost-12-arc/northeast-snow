@@ -1,0 +1,220 @@
+import { ftToMeters, round1 } from "./forecast-math.js";
+import { RESORTS } from "./resorts.js";
+
+export const MODELS = [
+  { id: "ncep_nbm_conus", name: "NOAA NBM", resolution: "2.5 km blend", weights: [4, 4, 0] },
+  { id: "ncep_rrfs_conus", name: "NOAA RRFS", resolution: "3 km", weights: [4, 2, 0], hours: 84 },
+  { id: "cmc_gem_seamless", name: "GEM / HRDPS", resolution: "2.5–15 km", weights: [4, 3, 0], hours: 240 },
+  { id: "ecmwf_ifs", name: "ECMWF IFS", resolution: "9 km", weights: [2, 4, 3] },
+  { id: "ncep_gfs_seamless", name: "NOAA GFS", resolution: "Global trend", weights: [0, 2, 2] },
+];
+export const WINDOWS = [
+  { hours: 24, label: "24 hours" },
+  { hours: 48, label: "48 hours" },
+  { hours: 72, label: "72 hours" },
+  { hours: 120, label: "5 days" },
+  { hours: 240, label: "10 days" },
+];
+export const HOUR = 3600;
+export const FORECAST_HOURS = 384;
+export const WIND_HOLD_MPH = 40;
+export const ELEVATIONS = ["summit", "base"];
+export const FIELDS = [
+  "temperature_2m", "precipitation", "snowfall", "snowfall_water_equivalent",
+  "freezing_level_height", "snowfall_height", "wind_gusts_10m",
+  "snowfall_probability", "rain_probability", "freezing_rain_probability", "ice_pellets_probability",
+];
+
+const value = (v) => Number.isFinite(v) ? v : null;
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const maxOf = (a, b) => a == null ? b : b == null ? a : Math.max(a, b);
+const toInches = (mm) => mm / 25.4;
+
+export function pointsFor(resorts = RESORTS) {
+  return resorts.flatMap((resort) => ELEVATIONS.map((level) => {
+    const point = resort[level + "Point"] ?? resort;
+    return { lat: point.lat, lon: point.lon, elevation: ftToMeters(resort[level]) };
+  }));
+}
+
+export function forecastUrl(resorts = RESORTS) {
+  const points = pointsFor(resorts);
+  const params = new URLSearchParams({
+    latitude: points.map((point) => point.lat).join(","),
+    longitude: points.map((point) => point.lon).join(","),
+    elevation: points.map((point) => point.elevation).join(","),
+    models: MODELS.map(({ id }) => id).join(","),
+    hourly: FIELDS.join(","),
+    timezone: "GMT",
+    timeformat: "unixtime",
+    forecast_days: "16",
+    wind_speed_unit: "mph",
+  });
+  return new URL("https://api.open-meteo.com/v1/forecast?" + params);
+}
+
+export function snowRatio(tempC) {
+  if (tempC >= -1) return 7;
+  if (tempC >= -4) return 10;
+  if (tempC >= -8) return 13;
+  if (tempC >= -16) return 16;
+  return 12;
+}
+
+export function mountainHour(fields, elevationM, nativeSnowfall = false) {
+  const temp = value(fields.temperature_2m);
+  const liquid = value(fields.precipitation);
+  if (temp == null || liquid == null || liquid < 0) return null;
+
+  const freezingLevel = value(fields.freezing_level_height);
+  const snowline = value(fields.snowfall_height) ?? (freezingLevel == null ? null : freezingLevel - 250);
+  const nativeDepth = nativeSnowfall ? value(fields.snowfall) : null;
+  const nativeSwe = value(fields.snowfall_water_equivalent);
+  const temperatureFraction = clamp((2 - temp) / 3, 0, 1);
+  const lineFraction = snowline == null ? temperatureFraction : clamp((elevationM - snowline + 125) / 250, 0, 1);
+  // A cold surface beneath a high snow line can signal warm air aloft.
+  const phase = Math.min(temperatureFraction, lineFraction);
+  const modelFraction = nativeSwe == null || liquid === 0 ? phase : clamp(nativeSwe / liquid, 0, 1);
+  const snowFraction = phase === 0 ? 0 : phase === 1 && modelFraction === 1 ? 1 : (phase + modelFraction) / 2;
+  const solid = liquid * snowFraction;
+  const slr = nativeDepth > 0 && nativeSwe > 0.1 ? clamp(nativeDepth * 10 / nativeSwe, 4, 25) : snowRatio(temp);
+  // Keep the native NBM depth when its phase matches the local point.
+  const snow = nativeDepth != null && ((nativeSwe > 0 && Math.abs(solid - nativeSwe) <= 0.05)
+    || (nativeDepth === 0 && solid === 0))
+    ? nativeDepth / 2.54
+    : toInches(solid) * slr;
+
+  return {
+    snow,
+    rain: toInches(liquid - solid),
+    swe: toInches(solid),
+    temp: temp * 1.8 + 32,
+    gust: value(fields.wind_gusts_10m),
+    freezing: freezingLevel == null ? null : freezingLevel / 0.3048,
+    snowline: snowline == null ? null : snowline / 0.3048,
+    snowChance: nativeSnowfall ? value(fields.snowfall_probability) : null,
+    rainChance: nativeSnowfall ? value(fields.rain_probability) : null,
+    iceChance: nativeSnowfall ? maxOf(value(fields.ice_pellets_probability), value(fields.freezing_rain_probability)) : null,
+  };
+}
+
+export function modelWeight(model, hour) {
+  if (hour >= (model.hours ?? Infinity)) return 0;
+  return model.weights[hour < 48 ? 0 : hour < 240 ? 1 : 2];
+}
+
+export function blendHour(rows, hour) {
+  const samples = rows.flatMap((row, index) => {
+    const weight = modelWeight(MODELS[index], hour);
+    return row && weight ? [{ ...row, weight }] : [];
+  });
+  if (!samples.length) return null;
+  const mean = (key) => {
+    let sum = 0;
+    let weights = 0;
+    for (const sample of samples) {
+      if (sample[key] == null) continue;
+      sum += sample[key] * sample.weight;
+      weights += sample.weight;
+    }
+    return weights ? sum / weights : null;
+  };
+  return {
+    snow: mean("snow"), rain: mean("rain"), swe: mean("swe"), temp: mean("temp"),
+    freezing: mean("freezing"), snowline: mean("snowline"), gust: mean("gust"),
+    snowChance: mean("snowChance"), rainChance: mean("rainChance"), iceChance: mean("iceChance"),
+    count: samples.length,
+  };
+}
+
+function total(remaining, hours, key) {
+  return remaining.slice(0, hours).reduce((acc, row) => {
+    if (row?.[key] == null) return acc;
+    return { sum: acc.sum + row[key], count: acc.count + 1 };
+  }, { sum: 0, count: 0 });
+}
+
+export function summarizeWindow(series, modelSeries, hours) {
+  const snow = total(series, hours, "snow");
+  const rain = total(series, hours, "rain");
+  const swe = total(series, hours, "swe");
+  const totals = modelSeries.map((rows) => total(rows, hours, "snow"));
+  const full = totals.filter((item) => item.count === hours).map((item) => item.sum);
+  const spread = full.length >= 2 ? [Math.min(...full), Math.max(...full)] : null;
+  const width = spread ? spread[1] - spread[0] : Infinity;
+  const relativeWidth = width / Math.max(snow.sum, 1);
+  const agreement = !spread || snow.count !== hours ? "Limited"
+    : width >= 2 && relativeWidth > 0.85 ? "Low"
+    : full.length >= 3 && hours <= 120 && (width <= 1 || relativeWidth <= 0.45) ? "High" : "Medium";
+  const phase = series.slice(0, hours).reduce((risk, row) => ({
+    gust: maxOf(risk.gust, row?.gust ?? null),
+    snowChance: maxOf(risk.snowChance, row?.snowChance ?? null),
+    rainChance: maxOf(risk.rainChance, row?.rainChance ?? null),
+    iceChance: maxOf(risk.iceChance, row?.iceChance ?? null),
+  }), { gust: null, snowChance: null, rainChance: null, iceChance: null });
+  const snowy = snow.sum >= 0.2 && swe.sum > 0;
+  return {
+    snow: snow.count ? round1(snow.sum) : null,
+    coverage: snow.count,
+    rain: rain.count ? Math.round(rain.sum * 100) / 100 : null,
+    slr: snowy ? round1(snow.sum / swe.sum) : null,
+    agreement, spread: spread?.map(round1) ?? null, models: full.length,
+    totals: totals.map(({ sum, count }) => ({ snow: count ? round1(sum) : null, hours: count })),
+    ...phase,
+  };
+}
+
+function packPoint(item, start, elevationM) {
+  const hourly = item.hourly;
+  if (!Array.isArray(hourly?.time) || !hourly.time.length || !Number.isFinite(hourly.time[0])) {
+    throw new Error("Open-Meteo returned an invalid hourly grid");
+  }
+  const indices = new Map(hourly.time.map((time, index) => [time, index]));
+  const count = Math.ceil((hourly.time.at(-1) + HOUR - start) / HOUR);
+  if (count <= 0 || count > FORECAST_HOURS) throw new Error("Hourly grid is outside the forecast horizon");
+  const allModels = MODELS.map((model, modelIndex) => {
+    const read = FIELDS.map((field) => [field, hourly[field + "_" + model.id]]);
+    return Array.from({ length: count }, (_, lead) => {
+      if (lead >= (model.hours ?? Infinity)) return null;
+      const index = indices.get(start + lead * HOUR);
+      if (index == null) return null;
+      const data = Object.fromEntries(read.map(([field, values]) => [field, values?.[index]]));
+      return mountainHour(data, elevationM, modelIndex === 0);
+    });
+  });
+  const series = Array.from({ length: count }, (_, i) => blendHour(allModels.map((rows) => rows[i]), i));
+  return {
+    windows: Object.fromEntries(WINDOWS.map(({ hours }) => [hours, summarizeWindow(series, allModels, hours)])),
+    timeline: series.slice(0, 48).map((row) => row && [
+      Math.round(row.snow * 100) / 100, Math.round(row.rain * 100) / 100,
+      Math.round(row.temp), row.gust == null ? null : Math.round(row.gust),
+      row.freezing == null ? null : Math.round(row.freezing),
+      row.snowline == null ? null : Math.round(row.snowline),
+    ]),
+    outlook: Array.from({ length: Math.ceil(count / 24) }, (_, day) => {
+      const block = series.slice(day * 24, (day + 1) * 24);
+      const forecast = total(block, 24, "snow");
+      return { snow: forecast.count ? round1(forecast.sum) : null, hours: forecast.count };
+    }),
+  };
+}
+
+export function packForecast(payload, nowMs = Date.now(), resorts = RESORTS) {
+  const locations = Array.isArray(payload) ? payload : [payload];
+  const points = pointsFor(resorts);
+  if (locations.length !== points.length) throw new Error("Open-Meteo location count changed");
+  const start = Math.floor(nowMs / (HOUR * 1000)) * HOUR + HOUR;
+  const packed = locations.map((item, index) => {
+    if (!item || !Number.isFinite(item.elevation) || Math.abs(item.elevation - points[index].elevation) > 2) {
+      throw new Error("Open-Meteo returned an unexpected location elevation");
+    }
+    return packPoint(item, start, points[index].elevation);
+  });
+  if (packed.every((point) => point.windows[24].coverage === 0)) throw new Error("Open-Meteo returned no near-term forecasts");
+  return {
+    generatedAt: nowMs, start,
+    resorts: resorts.map((resort, index) => ({
+      name: resort.name, summit: packed[index * 2], base: packed[index * 2 + 1],
+    })),
+  };
+}
