@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "skipLibCheck": true
+  },
+  "include": ["forecast.js", "forecast-math.js", "resorts.js", "api/**/*.js", "server/**/*.js"]
+}
