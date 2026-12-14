@@ -169,9 +169,22 @@ select { padding-inline: 9px; max-width: 142px; }
 .hourly small { font-size: .67rem; color: var(--accent); white-space: nowrap; }
 .hourly strong { font-size: 1rem; }
 .weekly { padding-inline: 14px; }
-.weekly li { min-height: 45px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 45px 25px 52px 28px minmax(25px, 1fr) 29px; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-size: .89rem; }
+.weekly-panel { --day: 45px; --condition: 25px; --amount: 65px; --low: 28px; --high: 29px; --weekly-gap: 6px; }
+.weekly li, .weekly-labels { display: grid; grid-template-columns: var(--day) var(--condition) var(--amount) var(--low) minmax(20px, 1fr) var(--high); align-items: center; gap: var(--weekly-gap); }
+.weekly li { min-height: 45px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; font-size: .89rem; }
+.weekly-labels { padding: 0 14px 6px; color: var(--muted); font-size: .73rem; }
+.weekly-labels span:nth-child(2) { grid-column: 3; }
+.weekly-labels span:nth-child(3) { grid-column: 4 / -1; text-align: end; }
 .weekly li > span:last-child { text-align: end; }
-.daily-snow { color: var(--snow); white-space: nowrap; font-size: .8rem; }
+.daily-snow { color: var(--snow); white-space: nowrap; font-size: .86rem; }
+.history-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; }
+.history-heading h2 { margin: 0; color: var(--text); font-size: 1rem; }
+.history-heading p, .history-total span { color: var(--muted); font-size: .75rem; }
+.history-total { display: grid; justify-items: end; line-height: 1.25; white-space: nowrap; }
+.history-total strong { color: var(--snow); font-size: 1.35rem; }
+.history-days { padding-inline: 14px; }
+.history-days li { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 38px; border-top: 1px solid var(--line); font-size: .86rem; }
+.history-days strong { color: var(--snow); font-variant-numeric: tabular-nums; }
 .low { color: var(--muted); text-align: end; }
 .temperature-bar { position: relative; height: 5px; border-radius: 4px; background: var(--line); }
 .temperature-bar i { position: absolute; inset: 0 var(--end) 0 var(--start); min-width: 4px; border-radius: inherit; background: linear-gradient(90deg, #62b7e8, #b0d89b); }
@@ -190,6 +203,7 @@ select { padding-inline: 9px; max-width: 142px; }
   .brand img { width: 27px; height: 27px; }
   .preferences { gap: 0; }
   .weekly { padding-inline: 10px; }
-  .weekly li { grid-template-columns: 39px 22px 46px 25px minmax(20px, 1fr) 26px; gap: 4px; }
+  .weekly-labels { padding-inline: 10px; }
+  .weekly-panel { --day: 39px; --condition: 22px; --amount: 60px; --low: 25px; --high: 26px; --weekly-gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .loading::after { animation: none; } }
