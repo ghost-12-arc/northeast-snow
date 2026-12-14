@@ -3,78 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0a111c">
-  <meta name="description" content="Compare mountain snowfall, snow lines and summit wind across 14 Northeast ski resorts.">
+  <meta name="theme-color" content="#101c2e">
+  <meta name="description" content="See how much snow is coming to 14 Northeast ski resorts, from base to summit.">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Northeast Snow | Mountain forecast</title>
+  <title>Northeast Snow</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="./" aria-label="Northeast Snow home"><img src="./icon-192.png" width="38" height="38" alt="">Northeast <strong>Snow</strong></a>
-      <nav class="header-nav" aria-label="Page"><a href="#leaderboard">Forecast</a><a href="#methodology">Methodology</a></nav>
-      <div class="preferences">
-        <button id="units" class="quiet" type="button" aria-label="Switch forecast units">°F / in</button>
-        <button id="theme" class="quiet theme-button" type="button" aria-label="Switch color theme" title="Switch color theme">☀</button>
-        <button id="install" class="quiet" type="button" hidden>Install</button>
-      </div>
+  <header class="shell site-header">
+    <a class="brand" href="./" id="home-link"><img src="./icon-192.png" width="32" height="32" alt="">Northeast Snow</a>
+    <div class="preferences">
+      <button id="units" type="button" aria-label="Use Celsius and centimeters">°F / in</button>
+      <button id="theme" type="button" aria-label="Use light appearance">☀</button>
+      <button id="install" type="button" hidden>Install</button>
     </div>
   </header>
-  <main class="shell">
-    <section class="hero" aria-labelledby="title">
-      <div class="hero-copy">
-        <p class="eyebrow">Vermont · New Hampshire · Maine</p>
-        <h1 id="title">Mountain snowfall forecast</h1>
-        <p>Compare snowfall, summit winds and the rain–snow line across 14 ski areas.</p>
+  <main class="shell" id="weather">
+    <section id="resort-list" aria-labelledby="list-title">
+      <div class="intro">
+        <h1 id="list-title" tabindex="-1">Resort forecast</h1>
+        <p>Find your next snow day.</p>
       </div>
-      <div class="hero-pick" id="best" aria-live="polite">
-        <p class="eyebrow">Best powder bet</p><div class="placeholder pick-placeholder"></div>
+      <div class="toolbar">
+        <label class="search"><span class="search-mark" aria-hidden="true"></span><span class="sr-only">Search resorts</span><input id="query" type="search" placeholder="Search resorts"></label>
+        <label class="sr-only" for="region">Filter resorts</label>
+        <select id="region"><option value="ALL">All resorts</option><option value="FAV">Favorites</option><option value="VT">Vermont</option><option value="NH">New Hampshire</option><option value="ME">Maine</option></select>
       </div>
-    </section>
-    <div class="section-header" id="leaderboard">
-      <div><h2>Resort leaderboard</h2><p id="summary">14 resorts · Summit forecast</p></div>
-      <div class="status"><span id="status" role="status">Loading forecast</span><button class="quiet" id="refresh" type="button">Refresh</button></div>
-    </div>
-    <section class="controls" aria-label="Forecast filters">
-      <div id="windows" class="tabs" role="group" aria-label="Snowfall window"></div>
-      <div class="secondary-filters">
-        <label class="search"><span class="sr-only">Search resorts</span><input type="search" id="query" placeholder="Search resorts"></label>
-        <label><span class="sr-only">Region or favorites</span><select id="region"><option value="ALL">All regions</option><option value="FAV">Favorites</option><option value="VT">Vermont</option><option value="NH">New Hampshire</option><option value="ME">Maine</option></select></label>
-        <div class="segmented" id="levels" role="group" aria-label="Mountain elevation"><button type="button" data-level="summit">Summit</button><button type="button" data-level="base">Base</button></div>
+      <div id="windows" class="pill periods" role="group" aria-label="Snowfall window">
+        <button type="button" disabled>24 hours</button><button type="button" disabled>3 days</button><button type="button" disabled>7 days</button>
       </div>
-    </section>
-    <div class="dashboard">
-      <section class="ranking" aria-label="Ranked ski resorts">
-        <div class="column-head" aria-hidden="true"><span>Mountain</span><span>Model agreement</span><span>Snowfall</span></div>
-        <div id="resorts" aria-busy="true">
-          <div class="skeleton-row"><i></i><i></i><i></i></div>
-          <div class="skeleton-row"><i></i><i></i><i></i></div>
-          <div class="skeleton-row"><i></i><i></i><i></i></div>
-          <div class="skeleton-row"><i></i><i></i><i></i></div>
-          <div class="skeleton-row"><i></i><i></i><i></i></div>
+      <p class="view-label" id="list-caption">Summit forecast</p>
+      <div class="cards" id="resorts" aria-busy="true">
+        <div class="boot-cards" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
         </div>
-      </section>
-      <aside class="side">
-        <section class="panel" id="outlook"><h2>Extended outlook</h2><p class="muted">Days 11–16 · 24-hour blocks, Eastern time</p><div class="placeholder outlook-placeholder"></div></section>
-        <section class="panel" id="compare" hidden></section>
-        <section class="panel agreement-guide"><h2>Reading model agreement</h2>
-          <p>Snowfall totals are compared over the same forecast hours. Short-range models drop out of the spread when they can no longer cover the full window.</p>
-          <ul><li><span class="dot high"></span><strong>High</strong> · Models cluster closely</li><li><span class="dot medium"></span><strong>Medium</strong> · Some spread or a longer lead</li><li><span class="dot low"></span><strong>Low</strong> · Storm totals diverge</li><li><span class="dot limited"></span><strong>Limited</strong> · Too few complete forecasts</li></ul>
-        </section>
-      </aside>
-    </div>
-    <section class="methodology" id="methodology" aria-labelledby="method-title">
-      <h2 id="method-title">Forecast methodology</h2>
-      <div>
-        <p><strong>Model blend</strong> The first 48 hours favor NOAA NBM, RRFS CONUS and Canadian GEM/HRDPS. Through day 10, NBM, ECMWF IFS, GEM and GFS carry the blend while RRFS tapers out at its available horizon. Days 11–16 are a lower-confidence IFS/GFS outlook, with GFS alone after IFS coverage ends.</p>
-        <p><strong>Mountain weather</strong> Open-Meteo gets separate summit and base elevation requests. Snowfall uses the model’s liquid equivalent, local temperature and available snow-line guidance. NBM's native snowfall anchors its estimate where the phase agrees. Surface snow ratios estimate fresh snow density. A 40 mph summit gust flags potential wind holds.</p>
       </div>
-      <p class="credit">Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>, adjusted and blended by Northeast Snow. Wind and precipitation phase are forecast estimates. Check the resort’s lift report before travel.</p>
     </section>
+    <section id="resort-view" aria-label="Resort weather" hidden>
+      <nav class="detail-nav" aria-label="Resort">
+        <a id="back" href="./"><span aria-hidden="true">‹</span> All resorts</a>
+        <button id="favorite" type="button" aria-pressed="false"></button>
+      </nav>
+      <div id="detail" aria-busy="true"></div>
+    </section>
+    <footer class="footer">
+      <span id="status" role="status">Loading forecast…</span>
+      <button id="refresh" type="button">Refresh</button>
+      <a href="https://open-meteo.com/">Weather by Open-Meteo</a>
+    </footer>
   </main>
   <script type="module" src="./app.js"></script>
 </body>
