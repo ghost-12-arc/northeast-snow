@@ -10,19 +10,18 @@ export const MODELS = [
 ];
 export const WINDOWS = [
   { hours: 24, label: "24 hours" },
-  { hours: 48, label: "48 hours" },
-  { hours: 72, label: "72 hours" },
-  { hours: 120, label: "5 days" },
-  { hours: 240, label: "10 days" },
+  { hours: 72, label: "3 days" },
+  { hours: 168, label: "7 days" },
 ];
 export const HOUR = 3600;
-export const FORECAST_HOURS = 384;
+const FORECAST_DAYS = 8;
+const easternDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", dateStyle: "short" });
 export const WIND_HOLD_MPH = 40;
 export const ELEVATIONS = ["summit", "base"];
 export const FIELDS = [
   "temperature_2m", "precipitation", "snowfall", "snowfall_water_equivalent",
   "freezing_level_height", "snowfall_height", "wind_gusts_10m",
-  "snowfall_probability", "rain_probability", "freezing_rain_probability", "ice_pellets_probability",
+  "snowfall_probability", "rain_probability", "freezing_rain_probability", "ice_pellets_probability", "cloud_cover",
 ];
 
 const value = (v) => Number.isFinite(v) ? v : null;
@@ -47,7 +46,7 @@ export function forecastUrl(resorts = RESORTS) {
     hourly: FIELDS.join(","),
     timezone: "GMT",
     timeformat: "unixtime",
-    forecast_days: "16",
+    forecast_days: String(FORECAST_DAYS),
     wind_speed_unit: "mph",
   });
   return new URL("https://api.open-meteo.com/v1/forecast?" + params);
@@ -90,6 +89,7 @@ export function mountainHour(fields, elevationM, nativeSnowfall = false) {
     swe: toInches(solid),
     temp: temp * 1.8 + 32,
     gust: value(fields.wind_gusts_10m),
+    cloud: value(fields.cloud_cover),
     freezing: freezingLevel == null ? null : freezingLevel / 0.3048,
     snowline: snowline == null ? null : snowline / 0.3048,
     snowChance: nativeSnowfall ? value(fields.snowfall_probability) : null,
@@ -121,7 +121,7 @@ export function blendHour(rows, hour) {
   };
   return {
     snow: mean("snow"), rain: mean("rain"), swe: mean("swe"), temp: mean("temp"),
-    freezing: mean("freezing"), snowline: mean("snowline"), gust: mean("gust"),
+    freezing: mean("freezing"), snowline: mean("snowline"), gust: mean("gust"), cloud: mean("cloud"),
     snowChance: mean("snowChance"), rainChance: mean("rainChance"), iceChance: mean("iceChance"),
     count: samples.length,
   };
@@ -164,6 +164,52 @@ export function summarizeWindow(series, modelSeries, hours) {
   };
 }
 
+function packHour(row) {
+  return row && {
+    snow: Math.round(row.snow * 100) / 100,
+    rain: Math.round(row.rain * 100) / 100,
+    temp: Math.round(row.temp),
+    gust: row.gust == null ? null : Math.round(row.gust),
+    cloud: row.cloud,
+    snowChance: row.snowChance,
+    rainChance: row.rainChance,
+    iceChance: row.iceChance,
+  };
+}
+
+function packDays(series, start, current) {
+  const days = new Map();
+  const temperatures = new Map();
+  function addTemperature(time, hour) {
+    if (!hour) return;
+    const date = easternDate.format(time);
+    if (!temperatures.has(date)) temperatures.set(date, []);
+    temperatures.get(date).push(hour.temp);
+  }
+  addTemperature((start - HOUR) * 1000, current);
+  series.forEach((hour, i) => {
+    const timestamp = (start + i * HOUR) * 1000;
+    // A midnight accumulation belongs to the day ending at midnight.
+    const time = timestamp - 1;
+    const date = easternDate.format(time);
+    if (!days.has(date)) days.set(date, { time, hours: [] });
+    if (hour) days.get(date).hours.push(hour);
+    addTemperature(timestamp, hour);
+  });
+  return [...days].slice(0, 7).map(([date, { time, hours }]) => {
+    const temps = temperatures.get(date) ?? [];
+    const clouds = hours.map(({ cloud }) => cloud).filter((cloud) => cloud != null);
+    return {
+      time,
+      low: temps.length ? Math.round(Math.min(...temps)) : null,
+      high: temps.length ? Math.round(Math.max(...temps)) : null,
+      snow: hours.length ? round1(hours.reduce((sum, hour) => sum + hour.snow, 0)) : null,
+      rain: hours.length ? round1(hours.reduce((sum, hour) => sum + hour.rain, 0)) : null,
+      cloud: clouds.length ? clouds.reduce((sum, cloud) => sum + cloud, 0) / clouds.length : null,
+    };
+  });
+}
+
 function packPoint(item, start, elevationM) {
   const hourly = item.hourly;
   if (!Array.isArray(hourly?.time) || !hourly.time.length || !Number.isFinite(hourly.time[0])) {
@@ -171,31 +217,25 @@ function packPoint(item, start, elevationM) {
   }
   const indices = new Map(hourly.time.map((time, index) => [time, index]));
   const count = Math.ceil((hourly.time.at(-1) + HOUR - start) / HOUR);
-  if (count <= 0 || count > FORECAST_HOURS) throw new Error("Hourly grid is outside the forecast horizon");
-  const allModels = MODELS.map((model, modelIndex) => {
-    const read = FIELDS.map((field) => [field, hourly[field + "_" + model.id]]);
-    return Array.from({ length: count }, (_, lead) => {
+  if (count <= 0 || count > FORECAST_DAYS * 24) throw new Error("Hourly grid is outside the forecast horizon");
+  const readers = MODELS.map((model, modelIndex) => {
+    const fields = FIELDS.map((field) => [field, hourly[field + "_" + model.id]]);
+    return (lead) => {
       if (lead >= (model.hours ?? Infinity)) return null;
       const index = indices.get(start + lead * HOUR);
       if (index == null) return null;
-      const data = Object.fromEntries(read.map(([field, values]) => [field, values?.[index]]));
+      const data = Object.fromEntries(fields.map(([field, values]) => [field, values?.[index]]));
       return mountainHour(data, elevationM, modelIndex === 0);
-    });
+    };
   });
+  const allModels = readers.map((read) => Array.from({ length: count }, (_, lead) => read(lead)));
   const series = Array.from({ length: count }, (_, i) => blendHour(allModels.map((rows) => rows[i]), i));
+  const current = blendHour(readers.map((read) => read(-1)), 0);
   return {
+    current: packHour(current),
     windows: Object.fromEntries(WINDOWS.map(({ hours }) => [hours, summarizeWindow(series, allModels, hours)])),
-    timeline: series.slice(0, 48).map((row) => row && [
-      Math.round(row.snow * 100) / 100, Math.round(row.rain * 100) / 100,
-      Math.round(row.temp), row.gust == null ? null : Math.round(row.gust),
-      row.freezing == null ? null : Math.round(row.freezing),
-      row.snowline == null ? null : Math.round(row.snowline),
-    ]),
-    outlook: Array.from({ length: Math.ceil(count / 24) }, (_, day) => {
-      const block = series.slice(day * 24, (day + 1) * 24);
-      const forecast = total(block, 24, "snow");
-      return { snow: forecast.count ? round1(forecast.sum) : null, hours: forecast.count };
-    }),
+    timeline: series.slice(0, 24).map(packHour),
+    days: packDays(series, start, current),
   };
 }
 

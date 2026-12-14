@@ -102,5 +102,5 @@ export function weatherHandler(load, freshMinutes, staleMinutes) {
   };
 }
 
-export const forecastHandler = weatherHandler(async () => packForecast(await fetchWeather(forecastUrl())), 45, 360);
+export const forecastHandler = weatherHandler(async () => packForecast(await fetchWeather(forecastUrl())), 120, 360);
 export const archiveHandler = weatherHandler(loadArchive, 720, 2880);

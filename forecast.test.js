@@ -20,11 +20,12 @@ function point(elevation, { cold, limit = 338 } = {}) {
     rain_probability: cold ? 20 : 80,
     ice_pellets_probability: 5,
     freezing_rain_probability: 10,
+    cloud_cover: 90,
   };
-  const hourly = { time: Array.from({ length: 384 }, (_, i) => first + i * HOUR) };
+  const hourly = { time: Array.from({ length: 192 }, (_, i) => first + i * HOUR) };
   for (const [i, model] of MODELS.entries()) {
     const modelLength = Math.min([264, 84, 240, 360, 384][i], limit);
-    for (const field of FIELDS) hourly[field + "_" + model.id] = Array.from({ length: 384 }, (_, h) => h < modelLength ? stats[field] : null);
+    for (const field of FIELDS) hourly[field + "_" + model.id] = hourly.time.map((_, h) => h < modelLength ? stats[field] : null);
   }
   return { elevation, hourly };
 }
@@ -37,6 +38,7 @@ test("batches every resort summit and base in one ordered URL with explicit mete
   assert.equal(params.get("latitude").split(",").length, 28);
   assert.deepEqual(params.get("elevation").split(",").slice(0, 2), ["1105", "390"]);
   assert.equal(params.get("timeformat"), "unixtime");
+  assert.equal(params.get("forecast_days"), "8");
 });
 
 test("forecasts independently use base and summit temperatures and winds", () => {
@@ -49,10 +51,23 @@ test("forecasts independently use base and summit temperatures and winds", () =>
   assert.equal(book.resorts[0].base.windows[24].gust, 20);
   assert.equal(book.resorts[0].summit.windows[24].gust, 44);
   assert.equal(book.resorts[0].base.windows[24].rainChance, 80);
-  assert.equal(book.resorts[0].summit.timeline[0][2], 16);
-  assert.equal(book.resorts[0].base.timeline[0][2], 37);
-  assert.equal(book.resorts[0].summit.windows[240].totals[1].hours, 75);
-  assert.equal(book.resorts[0].summit.windows[240].models, 3);
+  assert.equal(book.resorts[0].summit.current.temp, 16);
+  assert.equal(book.resorts[0].base.timeline[0].temp, 37);
+  assert.equal(book.resorts[0].base.timeline[0].rainChance, 80);
+  assert.equal(book.resorts[0].summit.windows[168].totals[1].hours, 75);
+  assert.equal(book.resorts[0].summit.windows[168].models, 4);
+});
+
+test("the seven-day view starts on the local date and keeps rolling totals separate", () => {
+  const results = pointsFor(secondResort).map(({ elevation }) => point(elevation, { cold: true }));
+  const now = Date.parse("2026-12-13T04:55:00Z");
+  const book = packForecast(results, now, secondResort);
+  const { days, windows } = book.resorts[0].summit;
+  assert.equal(days.length, 7);
+  assert.equal(new Date(days[0].time).toISOString(), "2026-12-13T04:59:59.999Z");
+  assert.deepEqual([days[0].low, days[0].high], [16, 16]);
+  assert.ok(days[0].snow < days[1].snow);
+  assert.equal(windows[168].coverage, 168);
 });
 
 test("snowfall accounts for native NBM depth and caps warm rain", () => {
