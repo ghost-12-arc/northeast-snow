@@ -234,7 +234,8 @@ function packPoint(item, start, elevationM) {
   return {
     current: packHour(current),
     windows: Object.fromEntries(WINDOWS.map(({ hours }) => [hours, summarizeWindow(series, allModels, hours)])),
-    timeline: series.slice(0, 24).map(packHour),
+    // Keep enough hours for a full strip even when serving a saved snapshot.
+    timeline: series.slice(0, 30).map(packHour),
     days: packDays(series, start, current),
   };
 }

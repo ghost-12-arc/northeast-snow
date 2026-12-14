@@ -1,4 +1,4 @@
-const CACHE = "ne-snow-v15";
+const CACHE = "ne-snow-v16";
 const ASSETS = [
   "./index.html", "./styles.css", "./app.js", "./forecast.js", "./forecast-math.js",
   "./resorts.js", "./manifest.json", "./storm-ridge.jpg", "./icon.png", "./icon-192.png",

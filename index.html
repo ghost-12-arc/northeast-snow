@@ -32,9 +32,16 @@
         <label class="sr-only" for="region">Filter resorts</label>
         <select id="region"><option value="ALL">All resorts</option><option value="FAV">Favorites</option><option value="VT">Vermont</option><option value="NH">New Hampshire</option><option value="ME">Maine</option></select>
       </div>
-      <div id="windows" class="pill periods" role="group" aria-label="Snowfall window"></div>
+      <div id="windows" class="pill periods" role="group" aria-label="Snowfall window">
+        <button type="button" disabled>24 hours</button><button type="button" disabled>3 days</button><button type="button" disabled>7 days</button>
+      </div>
       <p class="view-label" id="list-caption">Summit forecast</p>
-      <div class="cards" id="resorts" aria-busy="true"></div>
+      <div class="cards" id="resorts" aria-busy="true">
+        <div class="boot-cards" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
     </section>
     <section id="resort-view" aria-label="Resort weather" hidden>
       <nav class="detail-nav" aria-label="Resort">

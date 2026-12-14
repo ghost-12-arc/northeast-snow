@@ -151,7 +151,7 @@ function chance(hour) {
 
 function hourly(point) {
   const elapsed = state.book ? Math.max(0, Math.floor((Date.now() / 1000 - state.book.start) / HOUR) + 1) : 0;
-  const hours = point?.timeline.slice(elapsed) ?? Array(24).fill(null);
+  const hours = Array.from({ length: 24 }, (_, i) => point?.timeline[elapsed + i]);
   return '<section class="panel hourly-panel"><h2>Hourly forecast</h2><ul class="hourly" tabindex="0" aria-label="Next 24 hours, Eastern time">'
     + hours.map((hour, i) => {
       const time = state.book ? (state.book.start + (elapsed + i) * HOUR) * 1000 : null;

@@ -91,6 +91,8 @@ select { padding-inline: 9px; max-width: 142px; }
 .view-label { margin: 14px 0 9px; font-size: .84rem; color: var(--muted); }
 
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.boot-cards { display: contents; }
+.boot-cards i { height: 116px; border: 1px solid var(--line); border-radius: 17px; background: var(--card); }
 .resort-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

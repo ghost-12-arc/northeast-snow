@@ -54,6 +54,7 @@ test("forecasts independently use base and summit temperatures and winds", () =>
   assert.equal(book.resorts[0].summit.current.temp, 16);
   assert.equal(book.resorts[0].base.timeline[0].temp, 37);
   assert.equal(book.resorts[0].base.timeline[0].rainChance, 80);
+  assert.equal(book.resorts[0].base.timeline.length, 30);
   assert.equal(book.resorts[0].summit.windows[168].totals[1].hours, 75);
   assert.equal(book.resorts[0].summit.windows[168].models, 4);
 });
