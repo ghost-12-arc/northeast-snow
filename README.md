@@ -1,6 +1,6 @@
 # Northeast Snow
 
-A snowfall forecast for 14 ski resorts in Vermont, New Hampshire, and Maine. Resort cards show the current modeled temperature and rolling 24-hour, 3-day, and 7-day snow totals. Select a resort for its hourly weather and seven-day outlook, then switch between summit and base. The forecast details drawer has the model breakdown and optional snowfall history.
+A snowfall forecast for 14 ski resorts in Vermont, New Hampshire, and Maine. Resort cards show the current modeled temperature and rolling 24-hour, 3-day, and 7-day snow totals. Select a resort for daily snowfall amounts, the last seven days of estimated snowfall, and hourly weather. Switch between summit and base to see both snowfall views at that elevation. The forecast details drawer has the model breakdown.
 
 [Production site](https://northeast-snow.vercel.app)
 
@@ -18,7 +18,7 @@ Model agreement compares complete forecasts for the same hours. Agreement labels
 
 - `/api/forecast` makes one eight-day request for 28 elevation points and five models. Vercel's CDN and the warm function cache share results for up to two hours. Concurrent requests in a warm function share one upstream request. A prior snapshot can bridge an upstream outage for up to six hours.
 - Open-Meteo counts coordinates, model choices, requested variables, and date range toward its free quota. A single shared cache refreshing every two hours uses roughly 2,000 weighted forecast calls per day. Cold starts, additional regions, previews, archive usage, and other apps can increase this volume. The free endpoint is for noncommercial use. Set `OPEN_METEO_API_KEY` for a commercial subscription. [Open-Meteo pricing and call accounting](https://open-meteo.com/en/pricing)
-- `/api/archive` runs only when the user opens snowfall history and caches for 12 hours. History uses modeled reanalysis with a publication lag.
+- `/api/archive` loads when a resort is opened and caches for 12 hours. History uses modeled reanalysis with a publication lag. Recent missing days are shown as unavailable, and totals from fewer than seven days are labeled as partial.
 - The service worker precaches the app shell, and the browser can display a dated saved forecast while offline.
 
 ## Development

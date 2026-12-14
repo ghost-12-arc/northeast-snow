@@ -1,5 +1,5 @@
 import { WIND_HOLD_MPH, WINDOWS, HOUR, MODELS } from "./forecast.js";
-import { formatSnow, formatTemp } from "./forecast-math.js";
+import { formatSnow, formatTemp, recentSnowfall } from "./forecast-math.js";
 import { RESORTS } from "./resorts.js";
 
 const get = (id) => document.getElementById(id);
@@ -7,8 +7,11 @@ const timezone = "America/New_York";
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" });
 const hourLabel = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric" });
 const weekday = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short" });
+const shortDate = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric" });
 const hourOfDay = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", hourCycle: "h23" });
 const forecastKey = "ne_snow_forecast_v10";
+const archiveKey = "ne_snow_archive_v3";
+const archiveMaxAge = 12 * 60 * 60_000;
 const maxAge = 6 * 60 * 60_000;
 const regionNames = { VT: "Vermont", NH: "New Hampshire", ME: "Maine" };
 const conditions = {
@@ -57,6 +60,7 @@ const state = {
   archiveState: "idle",
 };
 const snow = (amount) => formatSnow(amount, state.units);
+const depth = (amount) => snow(amount).replace(/"$/, " in");
 const temp = (degrees) => formatTemp(degrees, state.units);
 const weatherNow = (point) => {
   if (!point) return null;
@@ -167,11 +171,12 @@ function weekly(point) {
   const min = lows.length ? Math.min(...lows) : 0;
   const span = highs.length ? Math.max(1, Math.max(...highs) - min) : 1;
   const percent = (value) => (value - min) / span * 100;
-  return '<section class="panel weekly-panel"><h2>7-day forecast</h2><ul class="weekly">'
+  return '<section class="panel weekly-panel"><h2>7-day snowfall forecast</h2>'
+    + '<div class="weekly-labels" aria-hidden="true"><span>Day</span><span>Snow</span><span>Low / high</span></div><ul class="weekly">'
     + days.map((day, i) => {
       const range = day?.low == null ? "" : '<i style="--start:' + percent(day.low) + '%;--end:' + (100 - percent(day.high)) + '%"></i>';
       return '<li><strong>' + (i === 0 ? "Today" : day ? weekday.format(day.time) : "—") + '</strong>'
-        + icon(condition(day), true) + '<span class="daily-snow">' + (day?.snow > 0 ? snow(day.snow) + ' <span class="sr-only">snow</span>' : day?.snow === 0 ? "–" : "—") + '</span>'
+        + icon(condition(day), true) + '<strong class="daily-snow">' + depth(day?.snow) + '<span class="sr-only"> of snow</span></strong>'
         + '<span class="low">' + temp(day?.low) + '</span><span class="temperature-bar" aria-hidden="true">' + range + '</span><span>' + temp(day?.high) + '</span></li>';
     }).join("") + '</ul></section>';
 }
@@ -190,11 +195,16 @@ function technicalDetails(data) {
 }
 
 function archiveDetails() {
-  const record = state.archive?.resorts.find(({ name }) => name === state.resort.name)?.[state.level];
-  if (record?.last7Days.length) {
-    return '<p>Past 7 days <strong>' + snow(record.last7d) + '</strong> · Since Nov 1 <strong>' + snow(record.seasonTotal) + '</strong></p>';
-  }
-  return '<p>' + (state.archiveState === "loading" ? "Loading snowfall history…" : "Snowfall history is unavailable.") + '</p>';
+  const record = state.archive?.resorts.find(({ name }) => name === state.resort?.name)?.[state.level];
+  const { days, total, count } = recentSnowfall(record?.last30Days ?? []);
+  const loading = state.archiveState === "idle" || state.archiveState === "loading";
+  const status = loading ? "Loading snowfall history…" : count < 7
+    ? (count ? "Estimate from " + count + " of 7 days" : "Snowfall estimates unavailable") : "Estimated snowfall";
+  return '<div class="history-heading"><div><h2>Past 7 days of snow</h2><p role="status">' + status + '</p></div>'
+    + '<div class="history-total"><strong>' + depth(total) + '</strong><span>' + (count > 0 && count < 7 ? "partial total" : "total") + '</span></div></div>'
+    + '<ul class="history-days">' + days.map(({ date, snow }) => '<li><span>'
+      + shortDate.format(new Date(date + "T12:00:00Z")) + '</span><strong>' + depth(snow)
+      + '<span class="sr-only"> of snow</span></strong></li>').join("") + '</ul>';
 }
 
 function renderDetail() {
@@ -205,7 +215,6 @@ function renderDetail() {
   const key = condition(current, Date.now());
   const detail = get("detail");
   const drawerOpen = detail.querySelector("#forecast-details")?.open ?? false;
-  const archiveOpen = detail.querySelector("#snow-history")?.open ?? false;
   const scroll = detail.querySelector(".hourly")?.scrollLeft ?? 0;
   const favorite = state.favorites.has(resort.name);
   get("favorite").textContent = favorite ? "★ Saved" : "☆ Save";
@@ -218,14 +227,12 @@ function renderDetail() {
     + '<div class="pill elevation" role="group" aria-label="Resort elevation">'
     + ['summit', 'base'].map((level) => '<button type="button" data-level="' + level + '" aria-pressed="' + (state.level === level) + '">' + level + '</button>').join("") + '</div></div>'
     + '<ul class="callouts">' + (data ? callouts(data, 24).map((label) => '<li>' + label + '</li>').join("") : '') + '</ul>'
-    + hourly(point) + weekly(point)
+    + weekly(point) + '<section class="panel history-panel" id="archive-content" aria-label="Past 7 days of snow">' + archiveDetails() + '</section>'
+    + hourly(point)
     + '<details class="panel drawer" id="forecast-details"' + (drawerOpen ? " open" : "") + '><summary>Forecast details</summary><div class="drawer-body">'
-    + technicalDetails(data) + '<details id="snow-history"' + (archiveOpen ? " open" : "") + '><summary>Snowfall history</summary>'
-    + '<div id="archive-content">' + archiveDetails() + '</div></details></div></details>';
+    + technicalDetails(data) + '</div></details>';
   detail.querySelector(".hourly").scrollLeft = scroll;
-  detail.querySelector("#snow-history").addEventListener("toggle", (event) => {
-    if (event.target.open) loadArchive();
-  });
+  if (state.archiveState === "idle") loadArchive();
 }
 
 function render() {
@@ -309,17 +316,25 @@ async function loadForecast() {
 }
 
 async function loadArchive() {
-  if (state.archiveState !== "idle") return;
+  if (!state.resort || state.archiveState === "loading") return;
+  const cache = state.archive ?? read(archiveKey, null);
+  if (cache?.resorts?.length === RESORTS.length && Date.now() - cache.generatedAt < archiveMaxAge) {
+    state.archive = cache;
+    state.archiveState = "loaded";
+    get("archive-content").innerHTML = archiveDetails();
+    return;
+  }
   state.archiveState = "loading";
   get("archive-content").innerHTML = archiveDetails();
   try {
     const archive = await weather("archive");
-    if (!Array.isArray(archive?.resorts)) throw new Error("Invalid snowfall history");
+    if (archive?.resorts?.length !== RESORTS.length) throw new Error("Invalid snowfall history");
     state.archive = archive;
+    save(archiveKey, archive);
   } catch {
     state.archive = null;
   } finally {
-    state.archiveState = state.archive ? "loaded" : "idle";
+    state.archiveState = state.archive ? "loaded" : "unavailable";
     if (get("archive-content")) get("archive-content").innerHTML = archiveDetails();
   }
 }
@@ -351,7 +366,10 @@ get("theme").onclick = () => {
   save("ne_snow_theme_v1", state.theme);
   applyPreferences();
 };
-get("refresh").onclick = loadForecast;
+get("refresh").onclick = () => {
+  loadForecast();
+  if (state.resort) loadArchive();
+};
 get("favorite").onclick = () => {
   const { name } = state.resort;
   if (state.favorites.has(name)) state.favorites.delete(name);

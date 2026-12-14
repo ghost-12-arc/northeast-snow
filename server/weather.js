@@ -1,5 +1,5 @@
 import { forecastUrl, packForecast, pointsFor } from "../forecast.js";
-import { getSeasonDateRange, packArchiveResortItem } from "../forecast-math.js";
+import { getSeasonDateRange, packArchiveResortItem, recentSnowfall } from "../forecast-math.js";
 import { RESORTS } from "../resorts.js";
 
 const MINUTE = 60_000;
@@ -15,14 +15,15 @@ export async function fetchWeather(url) {
 }
 
 export function archiveUrl(nowMs = Date.now()) {
-  const { startDate, endDate } = getSeasonDateRange(nowMs);
+  const { startDate } = getSeasonDateRange(nowMs);
+  const { days } = recentSnowfall([], nowMs);
   const points = pointsFor();
   const params = new URLSearchParams({
     latitude: points.map(({ lat }) => lat).join(","),
     longitude: points.map(({ lon }) => lon).join(","),
     elevation: points.map(({ elevation }) => elevation).join(","),
-    start_date: startDate,
-    end_date: endDate,
+    start_date: startDate < days[6].date ? startDate : days[6].date,
+    end_date: days[0].date,
     daily: "snowfall_sum,rain_sum,temperature_2m_max,temperature_2m_min",
     timezone: "America/New_York",
     temperature_unit: "fahrenheit",
@@ -32,7 +33,9 @@ export function archiveUrl(nowMs = Date.now()) {
 }
 
 async function loadArchive() {
-  const locations = await fetchWeather(archiveUrl());
+  const now = Date.now();
+  const { startDate } = getSeasonDateRange(now);
+  const locations = await fetchWeather(archiveUrl(now));
   if (!Array.isArray(locations) || locations.length !== RESORTS.length * 2) {
     throw new Error("Open-Meteo archive location count changed");
   }
@@ -40,7 +43,7 @@ async function loadArchive() {
     generatedAt: Date.now(),
     resorts: RESORTS.map((resort, i) => ({
       name: resort.name,
-      ...packArchiveResortItem(locations[i * 2], locations[i * 2 + 1]),
+      ...packArchiveResortItem(locations[i * 2], locations[i * 2 + 1], startDate),
     })),
   };
 }
