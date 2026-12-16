@@ -3,28 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101c2e">
+  <meta name="theme-color" content="#191617">
   <meta name="description" content="See how much snow is coming to 14 Northeast ski resorts, from base to summit.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Northeast Snow</title>
   <link rel="manifest" href="./manifest.json">
-  <link rel="icon" href="./icon-192.png">
-  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="icon" href="./alpine-192.png">
+  <link rel="apple-touch-icon" href="./alpine-192.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="shell site-header">
-    <a class="brand" href="./" id="home-link"><img src="./icon-192.png" width="32" height="32" alt="">Northeast Snow</a>
+    <a class="brand" href="./" id="home-link"><img src="./alpine-192.png" width="32" height="32" alt="">Northeast Snow</a>
     <div class="preferences">
       <button id="units" type="button" aria-label="Use Celsius and centimeters">°F / in</button>
       <button id="theme" type="button" aria-label="Use light appearance">☀</button>
-      <button id="install" type="button" hidden>Install</button>
+      <button id="install" type="button" aria-label="Install app" title="Install app" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></button>
     </div>
   </header>
   <main class="shell" id="weather">
     <section id="resort-list" aria-labelledby="list-title">
       <div class="intro">
-        <h1 id="list-title" tabindex="-1">Resort forecast</h1>
+        <svg class="ridge" viewBox="0 0 270 88" aria-hidden="true">
+          <circle cx="192" cy="30" r="21" fill="var(--sun)"/>
+          <path fill="currentColor" opacity=".24" d="M0 88 47 68 62 71 110 36 122 44 147 22 166 34 176 32 214 60 251 37 270 44V88Z"/>
+          <path fill="currentColor" opacity=".34" d="M40 88 96 65 108 65 150 46 175 52 216 25 235 42 245 41 270 58V88Z"/>
+          <path fill="currentColor" opacity=".72" d="M94 88 147 71 164 72 204 57 213 59 240 49 270 63V88Z"/>
+          <path fill="var(--bg)" d="M196 39 216 25 235 42 221 36 219 40 213 34 207 39 207 36Z"/>
+        </svg>
+        <h1 id="list-title" tabindex="-1">Snow rankings</h1>
+        <p id="list-caption">Summit snowfall</p>
       </div>
       <div class="toolbar">
         <label class="search"><span class="search-mark" aria-hidden="true"></span><span class="sr-only">Search resorts</span><input id="query" type="search" placeholder="Search"></label>
@@ -32,9 +40,12 @@
         <select id="region"><option value="ALL">All resorts</option><option value="FAV">Favorites</option><option value="VT">Vermont</option><option value="NH">New Hampshire</option><option value="ME">Maine</option></select>
       </div>
       <div id="windows" class="pill" role="group" aria-label="Snowfall window">
-        <button type="button" disabled>24 hours</button><button type="button" disabled>3 days</button><button type="button" disabled>7 days</button>
+        <button type="button" disabled>24 hours</button><button type="button" disabled>3 days</button><button type="button" disabled>5 days</button><button type="button" disabled>7 days</button>
       </div>
-      <p class="view-label" id="list-caption">Summit forecast</p>
+      <div class="columns" aria-hidden="true">
+        <span>#</span><span>Resort</span><span class="conditions-title">Now</span>
+        <span>5 days</span><span id="total-label">Total</span>
+      </div>
       <div class="cards" id="resorts" aria-busy="true">
         <div class="boot-cards" aria-hidden="true">
           <i></i><i></i><i></i><i></i><i></i><i></i><i></i>

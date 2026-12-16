@@ -1,7 +1,7 @@
-const CACHE = "ne-snow-v24";
+const CACHE = "ne-snow-v28";
 const ASSETS = [
   "./index.html", "./styles.css", "./app.js", "./forecast.js", "./forecast-math.js",
-  "./resorts.js", "./manifest.json", "./storm-ridge.jpg", "./icon.png", "./icon-192.png",
+  "./resorts.js", "./manifest.json", "./storm-ridge.jpg", "./alpine-512.png", "./alpine-192.png",
 ];
 const shell = new URL("./index.html", self.location.href).href;
 const staticAssets = new Set(ASSETS.map((asset) => new URL(asset, self.location.href).href));
