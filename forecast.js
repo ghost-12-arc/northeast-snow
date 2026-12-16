@@ -2,11 +2,14 @@ import { ftToMeters, round1 } from "./forecast-math.js";
 import { RESORTS } from "./resorts.js";
 
 export const MODELS = [
-  { id: "ncep_nbm_conus", name: "NOAA NBM", resolution: "2.5 km blend", weights: [4, 4, 0] },
-  { id: "ncep_rrfs_conus", name: "NOAA RRFS", resolution: "3 km", weights: [4, 2, 0], hours: 84 },
-  { id: "cmc_gem_seamless", name: "GEM / HRDPS", resolution: "2.5–15 km", weights: [4, 3, 0], hours: 240 },
-  { id: "ecmwf_ifs", name: "ECMWF IFS", resolution: "9 km", weights: [2, 4, 3] },
-  { id: "ncep_gfs_seamless", name: "NOAA GFS", resolution: "Global trend", weights: [0, 2, 2] },
+  { id: "ncep_nbm_conus", name: "NOAA NBM", label: "NBM", weights: [4, 3], nativeSnowfall: true },
+  { id: "ncep_rrfs_conus", name: "NOAA RRFS", label: "RRFS", weights: [4, 2], hours: 84 },
+  { id: "ncep_hrrr_conus", name: "NOAA HRRR", label: "HRRR", weights: [2, 0], hours: 48 },
+  { id: "cmc_gem_seamless", name: "Canadian GEM / HRDPS", label: "GEM", weights: [4, 3] },
+  { id: "ecmwf_ifs", name: "ECMWF IFS", label: "ECMWF", weights: [3, 4] },
+  { id: "ncep_gfs_global", name: "NOAA GFS", label: "GFS", weights: [2, 3] },
+  { id: "icon_global", name: "DWD ICON", label: "ICON", weights: [2, 3] },
+  { id: "ukmo_global_deterministic_10km", name: "UK Met Office", label: "UKMO", weights: [2, 3] },
 ];
 export const WINDOWS = [
   { hours: 24, label: "24 hours" },
@@ -14,13 +17,15 @@ export const WINDOWS = [
   { hours: 168, label: "7 days" },
 ];
 export const HOUR = 3600;
-const FORECAST_DAYS = 8;
+export const FORECAST_WINDOWS = [...WINDOWS.map(({ hours }) => hours), 48, 120];
+// Include the UTC hours needed to finish the fifteenth Eastern day.
+const FORECAST_DAYS = 16;
 const easternDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", dateStyle: "short" });
 export const WIND_HOLD_MPH = 40;
 export const ELEVATIONS = ["summit", "base"];
 export const FIELDS = [
   "temperature_2m", "precipitation", "snowfall", "snowfall_water_equivalent",
-  "freezing_level_height", "snowfall_height", "wind_gusts_10m",
+  "freezing_level_height", "snowfall_height", "wind_gusts_10m", "wind_speed_10m", "wind_direction_10m",
   "snowfall_probability", "rain_probability", "freezing_rain_probability", "ice_pellets_probability", "cloud_cover",
 ];
 
@@ -46,6 +51,7 @@ export function forecastUrl(resorts = RESORTS) {
     hourly: FIELDS.join(","),
     timezone: "GMT",
     timeformat: "unixtime",
+    past_days: "1",
     forecast_days: String(FORECAST_DAYS),
     wind_speed_unit: "mph",
   });
@@ -88,6 +94,8 @@ export function mountainHour(fields, elevationM, nativeSnowfall = false) {
     rain: toInches(liquid - solid),
     swe: toInches(solid),
     temp: temp * 1.8 + 32,
+    wind: value(fields.wind_speed_10m),
+    direction: value(fields.wind_direction_10m),
     gust: value(fields.wind_gusts_10m),
     cloud: value(fields.cloud_cover),
     freezing: freezingLevel == null ? null : freezingLevel / 0.3048,
@@ -100,7 +108,20 @@ export function mountainHour(fields, elevationM, nativeSnowfall = false) {
 
 export function modelWeight(model, hour) {
   if (hour >= (model.hours ?? Infinity)) return 0;
-  return model.weights[hour < 48 ? 0 : hour < 240 ? 1 : 2];
+  return model.weights[hour < 48 ? 0 : 1];
+}
+
+// Average bearings as vectors so winds from 350° and 10° point north.
+function windBearing(samples) {
+  let x = 0;
+  let y = 0;
+  for (const { wind, direction, weight } of samples) {
+    if (!wind || direction == null) continue;
+    const radians = direction * Math.PI / 180;
+    x += wind * weight * Math.cos(radians);
+    y += wind * weight * Math.sin(radians);
+  }
+  return Math.hypot(x, y) < 1e-8 ? null : (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
 }
 
 export function blendHour(rows, hour) {
@@ -121,6 +142,7 @@ export function blendHour(rows, hour) {
   };
   return {
     snow: mean("snow"), rain: mean("rain"), swe: mean("swe"), temp: mean("temp"),
+    wind: mean("wind"), direction: windBearing(samples),
     freezing: mean("freezing"), snowline: mean("snowline"), gust: mean("gust"), cloud: mean("cloud"),
     snowChance: mean("snowChance"), rainChance: mean("rainChance"), iceChance: mean("iceChance"),
     count: samples.length,
@@ -142,6 +164,15 @@ export function summarizeWindow(series, modelSeries, hours) {
   const full = totals.filter((item) => item.count === hours).map((item) => item.sum);
   const spread = full.length >= 2 ? [Math.min(...full), Math.max(...full)] : null;
   const width = spread ? spread[1] - spread[0] : Infinity;
+  const blend = snow.count ? round1(snow.sum) : null;
+  let range = null;
+  if (spread && snow.count === hours) {
+    const lower = Math.max(0, blend - 2);
+    range = [
+      round1(Math.max(lower, Math.min(blend, spread[0]))),
+      round1(Math.min(lower + 4, Math.max(blend, spread[1]))),
+    ];
+  }
   const relativeWidth = width / Math.max(snow.sum, 1);
   const agreement = !spread || snow.count !== hours ? "Limited"
     : width >= 2 && relativeWidth > 0.85 ? "Low"
@@ -154,12 +185,17 @@ export function summarizeWindow(series, modelSeries, hours) {
   }), { gust: null, snowChance: null, rainChance: null, iceChance: null });
   const snowy = snow.sum >= 0.2 && swe.sum > 0;
   return {
-    snow: snow.count ? round1(snow.sum) : null,
+    snow: blend,
+    range,
     coverage: snow.count,
     rain: rain.count ? Math.round(rain.sum * 100) / 100 : null,
     slr: snowy ? round1(snow.sum / swe.sum) : null,
     agreement, spread: spread?.map(round1) ?? null, models: full.length,
-    totals: totals.map(({ sum, count }) => ({ snow: count ? round1(sum) : null, hours: count })),
+    totals: MODELS.map(({ id, name }, i) => ({
+      id, name,
+      snow: totals[i]?.count ? round1(totals[i].sum) : null,
+      hours: totals[i]?.count ?? 0,
+    })),
     ...phase,
   };
 }
@@ -169,6 +205,7 @@ function packHour(row) {
     snow: Math.round(row.snow * 100) / 100,
     rain: Math.round(row.rain * 100) / 100,
     temp: Math.round(row.temp),
+    wind: row.wind, direction: row.direction, freezing: row.freezing,
     gust: row.gust == null ? null : Math.round(row.gust),
     cloud: row.cloud,
     snowChance: row.snowChance,
@@ -177,7 +214,29 @@ function packHour(row) {
   };
 }
 
-function packDays(series, start, current) {
+// A partial day of regional guidance cannot be compared with a full day.
+function completeSnow(rows, first, end) {
+  let sum = 0;
+  for (let i = first; i < end; i++) {
+    if (rows[i]?.snow == null) return null;
+    sum += rows[i].snow;
+  }
+  return sum;
+}
+
+export function comparisonRows(days, now = Date.now()) {
+  const today = easternDate.format(now);
+  const offset = days.findIndex(day => easternDate.format(day.time) === today);
+  const visible = offset < 0 ? [] : days.slice(offset, offset + 5);
+  const models = [{ id: "blend", label: "Blend" }, ...MODELS];
+  return models.map(({ id, label }) => {
+    const daily = Array.from({ length: 5 }, (_, i) => visible[i]?.snowByModel?.[id] ?? null);
+    const total = daily.every(Number.isFinite) ? daily.reduce((sum, amount) => sum + amount, 0) : null;
+    return { id, label, daily, total };
+  });
+}
+
+function packDays(series, start, current, models) {
   const days = new Map();
   const temperatures = new Map();
   function addTemperature(time, hour) {
@@ -192,25 +251,37 @@ function packDays(series, start, current) {
     // A midnight accumulation belongs to the day ending at midnight.
     const time = timestamp - 1;
     const date = easternDate.format(time);
-    if (!days.has(date)) days.set(date, { time, hours: [] });
+    if (!days.has(date)) days.set(date, { time, hours: [], first: i });
+    days.get(date).end = i + 1;
     if (hour) days.get(date).hours.push(hour);
     addTemperature(timestamp, hour);
   });
-  return [...days].slice(0, 7).map(([date, { time, hours }]) => {
+  const available = [...days].slice(0, 15);
+  while (available.length && !available.at(-1)[1].hours.length) available.pop();
+  return available.map(([date, { time, hours, first, end }], index) => {
+    // A sixth day lets a cached comparison cross Eastern midnight.
+    const complete = easternDate.format((start + end * HOUR) * 1000 - 1) !== date;
+    let snowByModel;
+    if (models && index < 6 && complete) {
+      snowByModel = { blend: completeSnow(series, first, end) };
+      MODELS.forEach(({ id }, i) => {
+        snowByModel[id] = completeSnow(models[i], first, end);
+      });
+    }
     const temps = temperatures.get(date) ?? [];
     const clouds = hours.map(({ cloud }) => cloud).filter((cloud) => cloud != null);
     return {
-      time,
+      time, snowByModel,
       low: temps.length ? Math.round(Math.min(...temps)) : null,
       high: temps.length ? Math.round(Math.max(...temps)) : null,
       snow: hours.length ? round1(hours.reduce((sum, hour) => sum + hour.snow, 0)) : null,
-      rain: hours.length ? round1(hours.reduce((sum, hour) => sum + hour.rain, 0)) : null,
+      rain: hours.length ? Math.round(hours.reduce((sum, hour) => sum + hour.rain, 0) * 100) / 100 : null,
       cloud: clouds.length ? clouds.reduce((sum, cloud) => sum + cloud, 0) / clouds.length : null,
     };
   });
 }
 
-function packPoint(item, start, elevationM) {
+function packPoint(item, start, elevationM, summit) {
   const hourly = item.hourly;
   if (!Array.isArray(hourly?.time) || !hourly.time.length || !Number.isFinite(hourly.time[0])) {
     throw new Error("Open-Meteo returned an invalid hourly grid");
@@ -218,25 +289,28 @@ function packPoint(item, start, elevationM) {
   const indices = new Map(hourly.time.map((time, index) => [time, index]));
   const count = Math.ceil((hourly.time.at(-1) + HOUR - start) / HOUR);
   if (count <= 0 || count > FORECAST_DAYS * 24) throw new Error("Hourly grid is outside the forecast horizon");
-  const readers = MODELS.map((model, modelIndex) => {
+  const readers = MODELS.map((model) => {
     const fields = FIELDS.map((field) => [field, hourly[field + "_" + model.id]]);
     return (lead) => {
       if (lead >= (model.hours ?? Infinity)) return null;
       const index = indices.get(start + lead * HOUR);
       if (index == null) return null;
       const data = Object.fromEntries(fields.map(([field, values]) => [field, values?.[index]]));
-      return mountainHour(data, elevationM, modelIndex === 0);
+      return mountainHour(data, elevationM, model.nativeSnowfall);
     };
   });
   const allModels = readers.map((read) => Array.from({ length: count }, (_, lead) => read(lead)));
   const series = Array.from({ length: count }, (_, i) => blendHour(allModels.map((rows) => rows[i]), i));
-  const current = blendHour(readers.map((read) => read(-1)), 0);
+  const past = Array.from({ length: 24 }, (_, i) => blendHour(readers.map((read) => read(i - 24)), 0));
+  const current = past.at(-1);
+  const recent = total(past, 24, "snow");
   return {
     current: packHour(current),
-    windows: Object.fromEntries(WINDOWS.map(({ hours }) => [hours, summarizeWindow(series, allModels, hours)])),
+    last24: recent.count === 24 ? round1(recent.sum) : null,
+    windows: Object.fromEntries(FORECAST_WINDOWS.map((hours) => [hours, summarizeWindow(series, allModels, hours)])),
     // Keep enough hours for a full strip even when serving a saved snapshot.
     timeline: series.slice(0, 30).map(packHour),
-    days: packDays(series, start, current),
+    days: packDays(series, start, current, summit ? allModels : null),
   };
 }
 
@@ -249,7 +323,7 @@ export function packForecast(payload, nowMs = Date.now(), resorts = RESORTS) {
     if (!item || !Number.isFinite(item.elevation) || Math.abs(item.elevation - points[index].elevation) > 2) {
       throw new Error("Open-Meteo returned an unexpected location elevation");
     }
-    return packPoint(item, start, points[index].elevation);
+    return packPoint(item, start, points[index].elevation, index % 2 === 0);
   });
   if (packed.every((point) => point.windows[24].coverage === 0)) throw new Error("Open-Meteo returned no near-term forecasts");
   return {

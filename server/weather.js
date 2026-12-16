@@ -40,11 +40,15 @@ async function loadArchive() {
     throw new Error("Open-Meteo archive location count changed");
   }
   return {
-    generatedAt: Date.now(),
-    resorts: RESORTS.map((resort, i) => ({
-      name: resort.name,
-      ...packArchiveResortItem(locations[i * 2], locations[i * 2 + 1], startDate),
-    })),
+    generatedAt: now,
+    resorts: RESORTS.map(({ name }, i) => {
+      const { summit, base } = packArchiveResortItem(locations[i * 2], locations[i * 2 + 1], startDate);
+      return {
+        name,
+        summit: { ...summit, past7Days: recentSnowfall(summit.last30Days, now) },
+        base: { ...base, past7Days: recentSnowfall(base.last30Days, now) },
+      };
+    }),
   };
 }
 

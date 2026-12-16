@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIELDS, HOUR, MODELS, blendHour, forecastUrl, mountainHour, packForecast, pointsFor, summarizeWindow } from "./forecast.js";
+import { comparisonRows, FIELDS, HOUR, MODELS, blendHour, forecastUrl, mountainHour, packForecast, pointsFor, summarizeWindow } from "./forecast.js";
 import { RESORTS } from "./resorts.js";
 import { cachedSource } from "./server/weather.js";
 
 const first = Date.parse("2026-12-13T00:00:00Z") / 1000;
 const secondResort = RESORTS.slice(0, 2);
 
-function point(elevation, { cold, limit = 338 } = {}) {
+function point(elevation, { cold, limit = 384 } = {}) {
   const stats = {
     temperature_2m: cold ? -9 : 3,
     precipitation: 1.5,
@@ -15,6 +15,7 @@ function point(elevation, { cold, limit = 338 } = {}) {
     snowfall_water_equivalent: cold ? 1.4 : 0,
     freezing_level_height: 800,
     snowfall_height: 650,
+    wind_speed_10m: 15, wind_direction_10m: 315,
     wind_gusts_10m: cold ? 44 : 20,
     snowfall_probability: cold ? 70 : 10,
     rain_probability: cold ? 20 : 80,
@@ -22,9 +23,9 @@ function point(elevation, { cold, limit = 338 } = {}) {
     freezing_rain_probability: 10,
     cloud_cover: 90,
   };
-  const hourly = { time: Array.from({ length: 192 }, (_, i) => first + i * HOUR) };
-  for (const [i, model] of MODELS.entries()) {
-    const modelLength = Math.min([264, 84, 240, 360, 384][i], limit);
+  const hourly = { time: Array.from({ length: 384 }, (_, i) => first + i * HOUR) };
+  for (const model of MODELS) {
+    const modelLength = Math.min(model.hours ?? Infinity, limit);
     for (const field of FIELDS) hourly[field + "_" + model.id] = hourly.time.map((_, h) => h < modelLength ? stats[field] : null);
   }
   return { elevation, hourly };
@@ -38,7 +39,8 @@ test("batches every resort summit and base in one ordered URL with explicit mete
   assert.equal(params.get("latitude").split(",").length, 28);
   assert.deepEqual(params.get("elevation").split(",").slice(0, 2), ["1105", "390"]);
   assert.equal(params.get("timeformat"), "unixtime");
-  assert.equal(params.get("forecast_days"), "8");
+  assert.equal(params.get("forecast_days"), "16");
+  assert.equal(params.get("past_days"), "1");
 });
 
 test("forecasts independently use base and summit temperatures and winds", () => {
@@ -56,15 +58,16 @@ test("forecasts independently use base and summit temperatures and winds", () =>
   assert.equal(book.resorts[0].base.timeline[0].rainChance, 80);
   assert.equal(book.resorts[0].base.timeline.length, 30);
   assert.equal(book.resorts[0].summit.windows[168].totals[1].hours, 75);
-  assert.equal(book.resorts[0].summit.windows[168].models, 4);
+  assert.equal(book.resorts[0].summit.windows[168].models, 6);
+  assert.deepEqual(book.resorts[0].summit.windows[24].totals.map(({ id }) => id), MODELS.map(({ id }) => id));
 });
 
-test("the seven-day view starts on the local date and keeps rolling totals separate", () => {
+test("the 15-day view starts on the local date and keeps rolling totals separate", () => {
   const results = pointsFor(secondResort).map(({ elevation }) => point(elevation, { cold: true }));
   const now = Date.parse("2026-12-13T04:55:00Z");
   const book = packForecast(results, now, secondResort);
   const { days, windows } = book.resorts[0].summit;
-  assert.equal(days.length, 7);
+  assert.equal(days.length, 15);
   assert.equal(new Date(days[0].time).toISOString(), "2026-12-13T04:59:59.999Z");
   assert.deepEqual([days[0].low, days[0].high], [16, 16]);
   assert.ok(days[0].snow < days[1].snow);
@@ -88,12 +91,12 @@ test("snowfall accounts for native NBM depth and caps warm rain", () => {
 });
 
 test("regional weights dominate early and GFS remains available for extended trends", () => {
-  const samples = [1, 2, 3, 20, 99].map((snow) => ({ snow }));
-  assert.equal(blendHour(samples, 0).count, 4);
-  assert.ok(blendHour(samples, 0).snow < 6);
-  assert.equal(blendHour(samples, 84).count, 4);
-  assert.equal(blendHour(samples, 242).snow, (20 * 3 + 99 * 2) / 5);
-  assert.equal(blendHour([null, null, null, null, samples[4]], 300).snow, 99);
+  const samples = MODELS.map(({ id }) => ({ snow: id === "ncep_rrfs_conus" ? 12 : 0 }));
+  assert.equal(blendHour(samples, 0).count, 8);
+  assert.equal(blendHour(samples, 0).snow, 48 / 23);
+  assert.equal(blendHour(samples, 84).count, 6);
+  assert.equal(blendHour(samples, 84).snow, 0);
+  assert.equal(blendHour(MODELS.map(({ id }) => id === "ncep_gfs_global" ? { snow: 99 } : null), 167).snow, 99);
 });
 
 test("spread ignores partial models and compares equal forecast windows", () => {
@@ -103,6 +106,13 @@ test("spread ignores partial models and compares equal forecast windows", () => 
   assert.equal(result.models, 3);
   assert.deepEqual(result.spread, [22.8, 25.2]);
   assert.equal(result.totals[3].hours, 4);
+  assert.deepEqual(result.range, [22.8, 25.2]);
+  const divergent = summarizeWindow(rows(24, 0.5), [rows(24, 0), rows(24, 1)], 24);
+  assert.deepEqual(divergent.range, [10, 14]);
+  assert.equal(divergent.snow, 12);
+  assert.deepEqual(divergent.totals.slice(0, 2).map(({ snow }) => snow), [0, 24]);
+  assert.deepEqual(summarizeWindow(rows(24, 0), [rows(24, 0), rows(24, 1)], 24).range, [0, 4]);
+  assert.equal(summarizeWindow(rows(24, 0.1), [rows(24, 0.1)], 24).range, null);
   assert.equal(summarizeWindow(rows(24, 0.1), [rows(24, 0.01), rows(24, .6)], 24).agreement, "Low");
   assert.equal(summarizeWindow(rows(15, 0), [rows(24, 0), rows(24, 0)], 24).agreement, "Limited");
   assert.equal(summarizeWindow([], [], 24).snow, null);
@@ -131,4 +141,45 @@ test("warm cache coalesces clients and falls back to stale data at most until th
   assert.equal(calls, 2);
   current = 1001;
   await assert.rejects(cached, /cooling down/);
+});
+
+test("detail totals use complete windows and wind directions wrap around north", () => {
+  const resorts = secondResort.slice(0, 1);
+  const grid = pointsFor(resorts).map(({ elevation }) => point(elevation, { cold: true }));
+  const at = h => packForecast(grid, (first + h * HOUR) * 1000, resorts).resorts[0].summit;
+  assert.equal(at(22).last24, null);
+  const { current, last24, windows, timeline, days } = at(23);
+  assert.equal(last24, windows[24].snow);
+  assert.equal(windows[48].coverage, 48);
+  assert.equal(windows[120].coverage, 120);
+  assert.ok(windows[120].range[1] - windows[120].range[0] <= 4);
+  assert.equal(current.wind, 15);
+  assert.equal(timeline[0].direction, 315);
+  assert.equal(Math.round(current.freezing), 2625);
+  assert.equal(days.length, 15);
+  const bearing = (...angles) => blendHour(angles.map(direction => ({ direction, wind: 12 })), 0).direction;
+  assert.equal(bearing(350, 10), 0);
+  assert.equal(bearing(90, 270), null);
+});
+
+test("summit comparison sums five local days, keeping regional gaps distinct from zero", () => {
+  const resorts = secondResort.slice(0, 1);
+  const grid = pointsFor(resorts).map(({ elevation }, i) => point(elevation, { cold: i === 0 }));
+  const now = Date.parse("2026-12-13T04:55:00Z");
+  const { summit, base } = packForecast(grid, now, resorts).resorts[0];
+  assert.equal(base.days[0].snowByModel, undefined);
+  const rows = comparisonRows(summit.days, now);
+  assert.equal(rows.length, MODELS.length + 1);
+  const nbm = rows.find(row => row.label === "NBM");
+  assert.equal(nbm.daily[0], 1.8 / 2.54);
+  assert.ok(Math.abs(nbm.total - 97 * 1.8 / 2.54) < 1e-8);
+  const hrrr = rows.find(row => row.label === "HRRR");
+  assert.ok(hrrr.daily[1] > 0);
+  assert.equal(hrrr.daily[2], null);
+  assert.equal(hrrr.total, null);
+  const tomorrow = comparisonRows(summit.days, now + 3600000);
+  assert.equal(tomorrow[0].daily[0], rows[0].daily[1]);
+  assert.ok(tomorrow[0].total > 0);
+  const dry = packForecast(pointsFor(resorts).map(({ elevation }) => point(elevation)), now, resorts);
+  assert.equal(comparisonRows(dry.resorts[0].summit.days, now)[0].total, 0);
 });
