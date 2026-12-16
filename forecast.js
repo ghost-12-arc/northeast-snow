@@ -14,10 +14,11 @@ export const MODELS = [
 export const WINDOWS = [
   { hours: 24, label: "24 hours" },
   { hours: 72, label: "3 days" },
+  { hours: 120, label: "5 days" },
   { hours: 168, label: "7 days" },
 ];
 export const HOUR = 3600;
-export const FORECAST_WINDOWS = [...WINDOWS.map(({ hours }) => hours), 48, 120];
+export const FORECAST_WINDOWS = [...WINDOWS.map(({ hours }) => hours), 48];
 // Include the UTC hours needed to finish the fifteenth Eastern day.
 const FORECAST_DAYS = 16;
 const easternDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", dateStyle: "short" });
@@ -306,6 +307,8 @@ function packPoint(item, start, elevationM, summit) {
   const recent = total(past, 24, "snow");
   return {
     current: packHour(current),
+    // Match the 120-hour total even when a forecast starts halfway through a day.
+    nextFive: Array.from({ length: 5 }, (_, day) => completeSnow(series, day * 24, (day + 1) * 24)),
     last24: recent.count === 24 ? round1(recent.sum) : null,
     windows: Object.fromEntries(FORECAST_WINDOWS.map((hours) => [hours, summarizeWindow(series, allModels, hours)])),
     // Keep enough hours for a full strip even when serving a saved snapshot.

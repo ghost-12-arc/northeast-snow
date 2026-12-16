@@ -15,11 +15,11 @@ const archiveMaxAge = 12 * 60 * 60_000;
 const maxAge = 6 * 60 * 60_000;
 const regionNames = { VT: "Vermont", NH: "New Hampshire", ME: "Maine" };
 const conditions = {
-  snow: { icon: "❄", label: "Snowing" }, mix: { icon: "🌨", label: "Rain and snow" },
-  rain: { icon: "🌧", label: "Rain" }, ice: { icon: "🌨", label: "Wintry mix" },
-  sun: { icon: "☀", label: "Clear" }, moon: { icon: "☾", label: "Clear" },
-  partly: { icon: "⛅", label: "Partly cloudy" }, clouds: { icon: "☁", label: "Cloudy" },
-  dry: { icon: "◇", label: "No snow or rain" }, unknown: { icon: "–", label: "Unavailable" },
+  snow: { label: "Snowing" }, mix: { label: "Rain and snow" },
+  rain: { label: "Rain" }, ice: { label: "Wintry mix" },
+  sun: { label: "Clear" }, moon: { label: "Clear" },
+  partly: { label: "Partly cloudy" }, clouds: { label: "Cloudy" },
+  dry: { label: "No snow or rain" }, unknown: { label: "Unavailable" },
 };
 
 function read(key, fallback) {
@@ -43,7 +43,7 @@ function routeState() {
   return {
     resort: RESORTS.find((resort) => resort.name === name) ?? null,
     level: params.get("elev") === "base" ? "base" : "summit",
-    hours: requested >= 120 ? 168 : requested >= 48 ? 72 : requested === 24 ? 24 : legacySort[params.get("sort")] ?? 24,
+    hours: requested === 120 ? 120 : requested > 120 ? 168 : requested >= 48 ? 72 : requested === 24 ? 24 : legacySort[params.get("sort")] ?? 120,
     region: Object.hasOwn(regionNames, region) || region === "FAV" ? region : "ALL",
     query: params.get("q") ?? "",
   };
@@ -71,7 +71,7 @@ const weatherNow = (point) => {
 function routeUrl(resort = state.resort) {
   const params = new URLSearchParams();
   if (resort) params.set("resort", resort.name);
-  if (state.hours !== 24) params.set("hours", state.hours);
+  if (state.hours !== 120) params.set("hours", state.hours);
   if (state.level === "base") params.set("elev", "base");
   if (state.region !== "ALL") params.set("state", state.region);
   if (state.query.trim()) params.set("q", state.query.trim());
@@ -91,10 +91,24 @@ function condition(point, time) {
   return point.cloud >= 30 ? "partly" : "sun";
 }
 
+const paths = {
+  star: "M12 2.7 15 9l6.9.9-5 4.8 1.2 6.7-6.1-3.3-6.1 3.3 1.2-6.7-5-4.8L9 9Z",
+  moon: "M21 14A9.5 9.5 0 0 1 10 3a9.4 9.4 0 1 0 11 11Z",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  snow: "M12 2v20M3.4 7l17.2 10M3.4 17 20.6 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4m10 14-1-4 4-1M4 14l4 1-1 4M17 5l-1 4 4 1",
+  clouds: "M6 18a4.5 4.5 0 0 1-.2-9A6.2 6.2 0 0 1 18 10a4 4 0 0 1 0 8Z",
+  rain: "M6 14a4 4 0 0 1 0-8 6.4 6.4 0 0 1 12 1 3.5 3.5 0 0 1 0 7ZM8 17l-1 3m6-3-1 4m6-4-1 3",
+  partly: "M4 9a5 5 0 0 1 9-3M7 2V1m-5 4L1 4m0 8h2M8 20a4 4 0 0 1 0-8 5.5 5.5 0 0 1 11 1 3.5 3.5 0 0 1 0 7Z",
+  mix: "M6 14a4 4 0 0 1 0-8 6.4 6.4 0 0 1 12 1 3.5 3.5 0 0 1 0 7ZM8 17l-1 3m6-2h.1m4 2h.1",
+};
+function glyph(key) {
+  const path = paths[key] ?? (key === "ice" ? paths.mix : "M6 12h12");
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+}
+
 function icon(key, accessible = false) {
-  const { icon: symbol, label } = conditions[key];
-  const aria = accessible ? ' role="img" aria-label="' + label + '"' : ' aria-hidden="true"';
-  return '<span class="weather-icon ' + key + '"' + aria + '>' + symbol + '</span>';
+  const aria = accessible ? `role="img" aria-label="${conditions[key].label}"` : 'aria-hidden="true"';
+  return `<span class="weather-icon ${key}" ${aria}>${glyph(key)}</span>`;
 }
 
 function callouts(data, hours) {
@@ -113,8 +127,13 @@ function forecastAmount(report, hours) {
   return report?.coverage === hours ? snow(report.snow) : "—";
 }
 
+function snowNumber(report, hours) {
+  return forecastAmount(report, hours).replace(" cm", "<small> cm</small>");
+}
+
 function renderList() {
-  get("list-caption").textContent = (state.level === "base" ? "Base" : "Summit") + " snowfall · most snow first";
+  const level = state.level === "base" ? "Base" : "Summit";
+  get("total-label").textContent = state.hours === 120 ? "Total" : WINDOWS.find(item => item.hours === state.hours).label;
   get("windows").querySelectorAll("button").forEach((button) => {
     button.setAttribute("aria-pressed", String(Number(button.dataset.hours) === state.hours));
   });
@@ -131,29 +150,34 @@ function renderList() {
   };
   rows.sort((a, b) => rank(b.data) - rank(a.data) || a.resort.name.localeCompare(b.resort.name));
   list.setAttribute("aria-busy", String(!state.book && !forecastUnavailable));
-  list.innerHTML = rows.map(({ resort, data }) => {
+  get("list-caption").textContent = level + " snowfall · " + rows.length + (rows.length === 1 ? " resort" : " resorts");
+  // Older offline snapshots only have Eastern calendar days.
+  const barsFor = point => point?.nextFive ?? point?.days.slice(0, 5).map(day => day.snow) ?? Array(5).fill(null);
+  const peak = Math.max(0.1, ...rows.flatMap(({ data }) => barsFor(data?.[state.level])));
+  list.innerHTML = rows.map(({ resort, data }, index) => {
     const point = data?.[state.level];
     const current = weatherNow(point);
     const key = condition(current, Date.now());
-    const status = point ? conditions[key].label : forecastUnavailable ? "Forecast unavailable" : "Loading weather";
+    const status = point ? conditions[key].label : forecastUnavailable ? "Unavailable" : "Loading";
     const favorite = state.favorites.has(resort.name);
-    const outlook = data && callouts(data, 24)[0];
-    return `<article class="resort-card">
+    const report = point?.windows[state.hours];
+    const bars = barsFor(point);
+    const description = (point?.nextFive ? "Next five 24-hour totals: " : "Daily snowfall: ") + bars.map(depth).join(", ");
+    const loading = !point && !forecastUnavailable;
+    return `<article class="resort-row">
       <a data-resort="${resort.name}" href="${routeUrl(resort).replaceAll("&", "&amp;")}">
-        <div class="card-place"><strong>${resort.name}</strong>
-          <span>${resort.state} · ${status}</span>
+        <span class="rank">${rank(data) < 0 ? "–" : index + 1}</span>
+        <div class="place"><strong>${resort.name}</strong><small class="town">${resort.town}, ${resort.state}</small><small class="state">${regionNames[resort.state]}</small></div>
+        <span class="badge ${key}">${icon(key)}${current ? temp(current.temp) + " " : ""}${status}</span>
+        <div class="spark" role="img" aria-label="${description}" title="${description}">
+          ${bars.map(value => `<i class="${value == null ? "missing" : value === 0 ? "dry" : "snow"}" style="height:${(value ?? 0) / peak * 100}%"></i>`).join("")}
         </div>
-        <div class="card-weather${!point && !forecastUnavailable ? " loading" : ""}">
-          ${icon(key)}<strong>${temp(current?.temp)}</strong>
+        <div class="amount${loading ? " loading" : ""}">
+          <strong>${snowNumber(report, state.hours)}</strong>
+          <span>${snowRange(report)}</span>
         </div>
-        <div class="card-snow">${WINDOWS.map(({ hours, label }) => `
-          <span class="${hours === state.hours ? "selected" : ""}">
-            <small>${label}</small><strong>${forecastAmount(point?.windows[hours], hours)}</strong>
-          </span>`).join("")}
-        </div>
-        ${outlook ? `<span class="outlook">${outlook}</span>` : ""}
       </a>
-      <button type="button" data-save="${resort.name}" aria-label="Favorite ${resort.name}" aria-pressed="${favorite}">${favorite ? "★" : "☆"}</button>
+      <button type="button" data-save="${resort.name}" aria-label="Favorite ${resort.name}" aria-pressed="${favorite}">${glyph("star")}</button>
     </article>`;
   }).join("") || '<p class="empty">' + (state.region === "FAV" && !state.favorites.size ? "Tap the star on a resort to save it here." : "No resorts match your search.") + '</p>';
 }
@@ -165,7 +189,7 @@ function snowRange(report) {
   const shown = state.units === "metric" && high - low > 3.9
     ? [Math.ceil(low * 25.4 - 1e-8), Math.floor(high * 25.4 + 1e-8)].map((value) => value / 25.4)
     : report.range;
-  return shown.map(snow).join("–");
+  return shown.map(snow).join("–").replace(" cm–", "–").replace('"–', "–");
 }
 
 function snowTotals(point) {
@@ -183,8 +207,9 @@ function snowTotals(point) {
       </div>
     </div>
     <div class="blend${loading ? " loading" : ""}">
-      <strong>${forecastAmount(report, 120)}</strong>
-      <div>Model Blend · Next 5 days<p>Range ${snowRange(report)}</p></div>
+      <div>Next 5 days · Model blend</div>
+      <strong>${snowNumber(report, 120)}</strong>
+      <p>Range ${snowRange(report)}</p>
     </div>
     <div class="periods">${periods.map(([label, amount]) => `<div>${label}<strong>${amount}</strong></div>`).join("")}</div>
   </section>`;
@@ -216,6 +241,7 @@ const calendarDay = new Intl.DateTimeFormat("en-US", { timeZone: timezone, month
 function daily(point) {
   const today = shortDate.format(Date.now());
   const days = point?.days.filter(day => day.time >= Date.now() || shortDate.format(day.time) === today);
+  const peak = Math.max(0.1, ...(days ?? []).map(day => day.snow ?? 0));
   const heading = days?.length ? days.length + "-day snow" : "Daily snow";
   return `<section class="panel"><h2>${heading}</h2>
     <ul class="strip daily" tabindex="0" aria-label="Daily snowfall, high and low temperatures">
@@ -224,6 +250,7 @@ function daily(point) {
       const phase = { snow: "Snow", rain: "Rain", mix: "Mixed", unknown: "—" }[key] ?? "Dry";
       const name = !day ? "—" : shortDate.format(day.time) === today ? "Today" : weekday.format(day.time);
       return `<li class="phase-${key}"><b>${name}</b><small>${day ? calendarDay.format(day.time) : "—"}</small>
+        <div class="day-bar" aria-hidden="true"><i style="height:${day?.snow > 0 ? Math.max(6, day.snow / peak * 100) : 0}%"></i></div>
         <strong>${snow(day?.snow)}<span class="sr-only"> snow</span></strong>
         <span class="phase">${phase}</span>
         <span>${temp(day?.high)} <span class="low">/ ${temp(day?.low)}</span></span></li>`;
@@ -363,11 +390,13 @@ function renderDetail() {
   else site.removeAttribute("href");
   const scroll = [...detail.querySelectorAll(".strip")].map(strip => strip.scrollLeft);
   const favorite = state.favorites.has(resort.name);
-  get("favorite").textContent = favorite ? "★" : "☆";
+  get("favorite").innerHTML = glyph("star");
   get("favorite").setAttribute("aria-pressed", String(favorite));
   get("back").href = routeUrl(null);
   detail.setAttribute("aria-busy", String(!state.book && !forecastUnavailable));
-  detail.innerHTML = snowTotals(point) + rightNow(point, resort[state.level]) + daily(point) + hourly(point)
+  const advice = data ? callouts(data, 24) : [];
+  const outlook = advice.length ? `<p class="outlook">${advice.join(" · ")}</p>` : "";
+  detail.innerHTML = snowTotals(point) + outlook + rightNow(point, resort[state.level]) + daily(point) + hourly(point)
     + '<section class="panel" id="archive-content" aria-label="Past 7 days of snow">' + archiveDetails() + '</section>';
   const models = get("models-panel");
   const offset = models.dataset.resort === resort.name ? models.querySelector(".table-scroll")?.scrollLeft : 0;
@@ -407,10 +436,10 @@ function applyPreferences() {
   const metric = state.units === "metric";
   const light = state.theme === "light";
   document.documentElement.dataset.theme = state.theme;
-  document.querySelector('meta[name="theme-color"]').content = light ? "#e8eff8" : "#101c2e";
+  document.querySelector('meta[name="theme-color"]').content = light ? "#f6f3ed" : "#191617";
   get("units").textContent = metric ? "°C / cm" : "°F / in";
   get("units").setAttribute("aria-label", metric ? "Use Fahrenheit and inches" : "Use Celsius and centimeters");
-  get("theme").textContent = light ? "☾" : "☀";
+  get("theme").innerHTML = glyph(light ? "moon" : "sun");
   get("theme").setAttribute("aria-label", light ? "Use dark appearance" : "Use light appearance");
 }
 

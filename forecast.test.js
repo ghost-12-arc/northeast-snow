@@ -148,7 +148,10 @@ test("detail totals use complete windows and wind directions wrap around north",
   const grid = pointsFor(resorts).map(({ elevation }) => point(elevation, { cold: true }));
   const at = h => packForecast(grid, (first + h * HOUR) * 1000, resorts).resorts[0].summit;
   assert.equal(at(22).last24, null);
-  const { current, last24, windows, timeline, days } = at(23);
+  const { current, last24, windows, timeline, days, nextFive } = at(23);
+  assert.equal(nextFive.length, 5);
+  assert.equal(Number(nextFive[0].toFixed(1)), windows[24].snow);
+  assert.equal(Number(nextFive.reduce((a, b) => a + b).toFixed(1)), windows[120].snow);
   assert.equal(last24, windows[24].snow);
   assert.equal(windows[48].coverage, 48);
   assert.equal(windows[120].coverage, 120);

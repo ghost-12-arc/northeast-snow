@@ -9,7 +9,7 @@ const contentTypes = {
 };
 const files = new Set([
   "/index.html", "/app.js", "/styles.css", "/forecast.js", "/forecast-math.js", "/resorts.js",
-  "/manifest.json", "/sw.js", "/icon.png", "/icon-192.png", "/storm-ridge.jpg",
+  "/manifest.json", "/sw.js", "/alpine-512.png", "/alpine-192.png", "/storm-ridge.jpg",
 ]);
 
 createServer(async (request, response) => {
